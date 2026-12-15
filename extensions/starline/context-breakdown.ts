@@ -47,7 +47,12 @@ export type ContextProbe = {
 	usage(): { tokens?: number | null; contextWindow?: number } | undefined;
 	modelContextWindow(): number | undefined;
 	reserveTokens(): number | undefined;
+	/** The entries from the session's start to where it is now. */
+	branch?(): readonly BranchEntry[];
 };
+
+/** A session entry as far as compaction goes; `tokensBefore` is Pi's `CompactionEntry` field. */
+type BranchEntry = { type: string; tokensBefore?: number };
 
 export type ContextPartId = "system" | "tools" | "mcp" | "memory" | "skills" | "messages";
 export type ContextSpaceId = "free" | "buffer";
@@ -75,6 +80,8 @@ export type ContextBreakdown = {
 	/** Pi's measured count; undefined until a turn has reported usage. */
 	measured?: number;
 	contextWindow?: number;
+	/** Compactions on the current branch; undefined when there were none. */
+	compactions?: { count: number; lastTokens?: number };
 };
 
 const PART_LABELS: Record<ContextPartId, string> = {
@@ -254,6 +261,7 @@ export function probeFor(ctx: {
 	getSystemPrompt?(): string;
 	getContextUsage?(): { tokens?: number | null; contextWindow?: number } | undefined;
 	model?: { contextWindow?: number };
+	sessionManager?: { getBranch?(): readonly BranchEntry[] };
 }): ContextProbe {
 	return {
 		systemPrompt: () => ctx.getSystemPrompt?.(),
@@ -262,6 +270,7 @@ export function probeFor(ctx: {
 		usage: () => ctx.getContextUsage?.(),
 		modelContextWindow: () => ctx.model?.contextWindow,
 		reserveTokens: () => api?.reserveTokens(),
+		branch: () => ctx.sessionManager?.getBranch?.() ?? [],
 	};
 }
 
@@ -325,7 +334,17 @@ export function collectContextBreakdown(probe: ContextProbe): ContextBreakdown {
 		});
 	}
 
-	return { parts, spaces, total, measured, contextWindow };
+	// Only the branch the session is on: a compaction on another one took nothing
+	// out of this context.
+	const compacted = (safe(() => probe.branch?.()) ?? []).filter(
+		(entry) => entry.type === "compaction",
+	);
+	const compactions =
+		compacted.length > 0
+			? { count: compacted.length, lastTokens: compacted.at(-1)?.tokensBefore }
+			: undefined;
+
+	return { parts, spaces, total, measured, contextWindow, compactions };
 }
 
 /** The grid Claude Code uses: ten cells a row, eight rows, each cell ~1.25%. */
@@ -494,13 +513,22 @@ export function contextBreakdownNote(breakdown: ContextBreakdown): string {
 	const used = formatCount(breakdown.total);
 	const percent = percentOf(breakdown.total, window);
 	if (breakdown.measured === undefined) {
-		return window
-			? `${used} estimated, no turn yet · ${percent} of ${formatCount(window)}`
+		// Pi drops its count at a compaction too, until the next reply reports one.
+		const estimated = breakdown.compactions
+			? `${used} estimated until the next turn`
 			: `${used} estimated, no turn yet`;
+		return window ? `${estimated} · ${percent} of ${formatCount(window)}` : estimated;
 	}
 	return window
 		? `${used} of ${formatCount(window)}${percent ? ` · ${percent}` : ""}`
 		: `${used} used`;
+}
+
+/** How often this conversation was compacted, and how full it was the last time. */
+function compactionNote({ compactions }: ContextBreakdown): string | undefined {
+	if (!compactions) return undefined;
+	const { count, lastTokens } = compactions;
+	return `compacted ${count}×${lastTokens ? ` · last at ${formatCount(lastTokens)}` : ""}`;
 }
 
 /** Paints nothing: for callers that only need the breakdown's text. */
@@ -537,6 +565,8 @@ export function contextBubbleContent(
 	const body: string[] = [];
 	if (breakdown) {
 		const notes = [contextBreakdownNote(breakdown)];
+		const compacted = compactionNote(breakdown);
+		if (compacted) notes.push(compacted);
 		if (snapshot?.tokenLabel) notes.push(`session ${snapshot.tokenLabel}`);
 		if (snapshot?.cacheLabel) notes.push(`cache ${snapshot.cacheLabel}`);
 		body.push(...contextBreakdownBody(breakdown, theme ?? NO_THEME, notes));

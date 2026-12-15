@@ -12,7 +12,12 @@
  * `pill-bubble.ts` and is shared: this file only decides what goes in it.
  */
 
-import type { ExtensionContext, SlashCommandInfo } from "@earendil-works/pi-coding-agent";
+import { existsSync } from "node:fs";
+import {
+	copyToClipboard,
+	type ExtensionContext,
+	type SlashCommandInfo,
+} from "@earendil-works/pi-coding-agent";
 import { truncateToWidth } from "@earendil-works/pi-tui";
 import { showBalanceBubble } from "./balance-pill";
 import { statusCommandName } from "./config";
@@ -34,6 +39,7 @@ import {
 	type PillAnchor,
 	type PillBubbleContent,
 	type PillBubbleHandle,
+	type StarlineBubbleContent,
 	showPillBubble,
 } from "./pill-bubble";
 import { PILL_SEGMENT_VARIABLES } from "./pill-config";
@@ -441,6 +447,21 @@ async function showSubagents({ ctx, pill }: PillActionContext): Promise<void> {
 	});
 }
 
+/** md-content_copy and fa-check, the pair pi-tidy's copy chips use; words in ascii mode. */
+const COPY_LABELS = { copy: "\u{f0192}", copied: "\uf00c" };
+const COPY_LABELS_ASCII = { copy: "copy", copied: "copied" };
+/** How long the control says the path was copied. */
+const COPIED_MS = 1200;
+
+/**
+ * The session's JSONL file, once there is one: Pi names it up front but writes it
+ * with the first message, and an in-memory session (`--no-session`) never has one.
+ */
+function writtenSessionFile(ctx: ExtensionContext): string | undefined {
+	const file = ctx.sessionManager.getSessionFile();
+	return file && existsSync(file) ? file : undefined;
+}
+
 function showContext({ ctx, pill }: PillActionContext): void {
 	// The theme and the reads are taken on every render, so the bubble follows a
 	// theme change and a model switch while it is open.
@@ -450,9 +471,39 @@ function showContext({ ctx, pill }: PillActionContext): void {
 		if (ctx.hasUI) ctx.ui.notify("No context usage in this session", "info");
 		return;
 	}
+	// The top edge copies the session file's path, not its text: a path pastes into
+	// anything that can read files, and a long session runs to tens of megabytes.
+	let copied = false;
+	const copyPath = async (file: string) => {
+		try {
+			await copyToClipboard(file);
+		} catch (error) {
+			notifyWarning(ctx, error instanceof Error ? error.message : String(error));
+			return;
+		}
+		copied = true;
+		handle.refresh();
+		setTimeout(() => {
+			copied = false;
+			handle.refresh();
+		}, COPIED_MS).unref?.();
+	};
+	const content = (): StarlineBubbleContent => {
+		const breakdown = contextBubbleContent(read(), theme);
+		const file = writtenSessionFile(ctx);
+		if (!file) return breakdown;
+		const labels = activeContextSnapshot()?.ascii ? COPY_LABELS_ASCII : COPY_LABELS;
+		return {
+			...breakdown,
+			titleAction: {
+				label: copied ? labels.copied : labels.copy,
+				onSelect: () => void copyPath(file),
+			},
+		};
+	};
 	// Live: tokens grow while a turn streams, and the footer pushes a new
 	// snapshot every render.
-	const handle = showPillBubble(ctx, () => contextBubbleContent(read(), theme), pill);
+	const handle = showPillBubble(ctx, content, pill);
 	whileOpen(handle, () => handle.refresh());
 }
 

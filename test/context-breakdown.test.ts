@@ -5,6 +5,7 @@ import {
 	collectContextBreakdown,
 	contextBreakdownBody,
 	contextBreakdownNote,
+	contextBubbleContent,
 	probeFor,
 } from "../extensions/starline/context-breakdown";
 
@@ -191,6 +192,50 @@ describe("context breakdown", () => {
 		expect(body).toContain("messages");
 		expect(body).toContain("free space");
 		expect(body).not.toContain("autocompact buffer");
+	});
+
+	it("counts the branch's compactions and how full it was at the last one", () => {
+		const compacted = (...entries: Array<{ type: string; tokensBefore?: number }>) =>
+			contextBubbleContent(
+				collectContextBreakdown(
+					probe({
+						usage: () => ({ tokens: 50_000, contextWindow: 272_000 }),
+						branch: () => entries,
+					}),
+				),
+			).body;
+		const message = { type: "message" };
+
+		const body = compacted(
+			message,
+			{ type: "compaction", tokensBefore: 198_000 },
+			message,
+			{ type: "compaction", tokensBefore: 246_434 },
+			message,
+		);
+		expect(body.slice(-2)).toEqual(["50k of 272k · 18.4%", "compacted 2× · last at 246k"]);
+		expect(compacted({ type: "compaction" }).at(-1)).toBe("compacted 1×");
+		expect(compacted(message, message).join("\n")).not.toContain("compacted");
+	});
+
+	it("does not say no turn has run while a compaction waits for its first reply", () => {
+		const breakdown = collectContextBreakdown(
+			probe({
+				systemPrompt: () => "You are an expert.",
+				usage: () => ({ tokens: null, contextWindow: 200_000 }),
+				branch: () => [{ type: "compaction", tokensBefore: 180_000 }],
+			}),
+		);
+		expect(contextBreakdownNote(breakdown)).toContain("estimated until the next turn");
+	});
+
+	it("reads the branch the session is on, not every entry in the file", () => {
+		const breakdown = collectContextBreakdown(
+			probeFor({
+				sessionManager: { getBranch: () => [{ type: "compaction", tokensBefore: 1_000 }] },
+			}),
+		);
+		expect(breakdown.compactions).toEqual({ count: 1, lastTokens: 1_000 });
 	});
 
 	it("survives a Pi build without the reads", () => {

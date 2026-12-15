@@ -115,7 +115,6 @@ Default config values — copy this and change any value you want:
 		"time": "",
 		"os": "",
 		"package": "",
-		"model": "",
 		"thinking": "",
 		"context": "",
 		"cost": "",
@@ -195,7 +194,7 @@ Default config values — copy this and change any value you want:
 - `editorModelLabel`: controls the model shown in the model pill. `id` (default) shows the model id; `name` shows the model's display name (including custom `name` values set in `models.json`), falling back to the id when no name is set. (The name is from when the model was also shown inside the editor frame, which it no longer is.)
 - `contextThresholds`: `{ warning, error }` percentages (default `70` / `90`) that select contextNormal / contextWarning / contextError colors.
 - `pathDisplay`: controls how the cwd/`$cwd` path is shown. `mode` is `basename` (default, last segment only) or `full` (path with home contracted to `~`). In `full` mode, `depth` keeps only the last N trailing directories (`0` = entire path after `~`, max `5`); when parents are dropped the path is prefixed with `…/` (Starship-style). The `/starline` **Layout** tab cycles path mode and path depth (`0`–`5`; depth is ignored for basename). Example: `~/Projects/foo/bar` with `depth: 2` → `…/foo/bar`.
-- `icons`: every shown icon key is configurable; omit any key to use the Starline default. `icons.mode` is `auto` | `nerd` | `ascii` (default `auto`, same glyphs as nerd). ASCII mode swaps in plain fallbacks for statusline icons and runtime symbols — useful without a Nerd Font. Custom per-icon strings always win over mode defaults. Custom `icons.os` always wins; when left at the mode default, Starline maps the OS icon by platform. `rail` sets the vertical glyph drawn as the left rail of the editor frame when `copyFriendly` is disabled (default `│`; any single Unicode vertical or block glyph). `editorPrompt` controls an optional copy-friendly editor prompt glyph; the default is `""` so copy-friendly mode stays rail-free.
+- `icons`: every shown icon key is configurable; omit any key to use the Starline default. `icons.mode` is `auto` | `nerd` | `ascii` (default `auto`, same glyphs as nerd). ASCII mode swaps in plain fallbacks for statusline icons and runtime symbols — useful without a Nerd Font. Custom per-icon strings always win over mode defaults. `model` is not in the example because leaving it out means something: the model pill then shows the provider's icon (see [The model pill](#the-model-pill)). Custom `icons.os` always wins; when left at the mode default, Starline maps the OS icon by platform. `rail` sets the vertical glyph drawn as the left rail of the editor frame when `copyFriendly` is disabled (default `│`; any single Unicode vertical or block glyph). `editorPrompt` controls an optional copy-friendly editor prompt glyph; the default is `""` so copy-friendly mode stays rail-free.
 - `colorSources`: `theme` maps styles through Pi theme tokens; `terminal` emits terminal colors. `/starline` switches these sources; manual JSON controls specific style values.
 - `features`: `editor` enables Starline's custom editor and selector borders. `statusLine` enables Starline's custom footer/status line. `copyFriendly` hides the editor's rail glyphs so native terminal selection copies less chrome. All three can be changed from `/starline` or direct slash-command arguments.
 - `git`: everything the git segments read, see [Git](#git). Also drives which optional probes run: a tag lookup only happens when `gitCommit` or `gitTag` is in `pill.segments`, `git diff --numstat` only for `gitMetrics`, and the forge read only for `gitPr`, and the remote lookup only for the `git` pill with `hostIcon` on. With none of `git`, `gitCommit`, `gitTag`, `gitMetrics` or `gitPr` on the bar, the refresh does not read the repository at all.
@@ -420,7 +419,24 @@ existing bar keeps the numbers instead of dropping them. The rate disappears
 from the bubble when nothing has been read from cache, or when the latest turn
 has no known rate, rather than claiming a miss.
 
+Once the conversation has been compacted, the bubble also says how many times and
+how many tokens it held before the last one (`compacted 2× · last at 246k`). Only
+the branch you are on counts.
+
+The copy icon at the right end of the bubble's top edge puts the path of the
+session's JSONL file on the clipboard, ready to hand to another agent or a
+script. It turns into a check mark for a moment and the bubble stays open. From
+the keyboard, `/starline context`, then an arrow key and Enter. It is the path and
+not the text, because a long session runs to megabytes. The icon is missing while
+there is no file: before the first message, and with `--no-session`.
+
 ### The model pill
+
+The icon is the current model's provider: OpenAI, Anthropic, Google and DeepSeek
+have their own, and every other provider gets a robot. They are the icons
+[pi-tidy](https://github.com/Andy8647/pi-tidy) puts on replies. Set `icons.model`
+to use one icon for every provider, or to `""` for none. In `icons.mode: "ascii"`
+there is no icon unless you set one.
 
 The model pill also carries the working indicator: while the agent runs, the
 spinner takes the icon's slot at the icon's own display width, so the pill never

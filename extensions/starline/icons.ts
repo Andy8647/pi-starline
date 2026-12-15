@@ -32,6 +32,8 @@ export type IconGlyphs = {
 	/**
 	 * Segments upstream draws without an icon. Default to empty in every mode so
 	 * the text footer is unchanged; set one to opt in (most useful in pill mode).
+	 * `model` is the exception: left unset it follows the provider, see
+	 * `resolveModelIcon`.
 	 */
 	model: string;
 	thinking: string;
@@ -61,7 +63,11 @@ export type IconGlyphs = {
 	gitPrList: string;
 };
 
-export type ResolvedIcons = IconGlyphs & { mode: IconMode };
+export type ResolvedIcons = IconGlyphs & {
+	mode: IconMode;
+	/** `icons.model` came from the config, `""` included: it replaces the provider's glyph. */
+	modelConfigured?: boolean;
+};
 
 export const ICON_GLYPH_KEYS = [
 	"cwd",
@@ -305,7 +311,37 @@ export function resolveConfiguredIcons(
 		...base,
 		...overrides,
 		rail,
+		modelConfigured: overrides.model !== undefined,
 	};
+}
+
+/**
+ * The provider of the current model, as one glyph: cod-openai, cod-claude,
+ * md-google. DeepSeek has no brand glyph in Nerd Fonts, so it gets md-dolphin, the
+ * nearest to its whale. The same table as pi-tidy's reply headers, so a provider
+ * looks the same in the transcript and in the bar; change the two together.
+ */
+const PROVIDER_ICONS: Record<string, string> = {
+	openai: "\uec81",
+	"openai-codex": "\uec81",
+	anthropic: "\uec82",
+	deepseek: "\u{f18b4}",
+	google: "\u{f02ad}",
+	"google-ai-ultra": "\u{f02ad}",
+	"google-gemini-cli": "\u{f02ad}",
+	"google-vertex": "\u{f02ad}",
+};
+/** md-robot: every provider without a glyph of its own. */
+const OTHER_PROVIDER_ICON = "\u{f06a9}";
+
+/**
+ * The model pill's icon: the configured `icons.model` when there is one (`""` turns
+ * the icon off), otherwise the provider's glyph. Those are Nerd Font glyphs with no
+ * plain equivalent, so ascii mode has no icon by default.
+ */
+export function resolveModelIcon(icons: ResolvedIcons, provider: string | undefined): string {
+	if (icons.modelConfigured || icons.mode === "ascii") return icons.model;
+	return PROVIDER_ICONS[provider ?? ""] ?? OTHER_PROVIDER_ICON;
 }
 
 /**
