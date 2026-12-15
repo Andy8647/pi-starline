@@ -212,7 +212,10 @@ one or closes the bubble when none is selected, Escape closes. A target marked
 `current` (the active level or model in a picker, which is a target for exactly
 this reason) is selected when the bubble opens, so ↑ from `high` lands on `medium`;
 the selection follows that mark through refreshes until the user moves it. The selected row is
-filled with the pill's colour, like a menu highlight. Pi owns the overlay but not
+filled with the pill's colour, like a menu highlight. A bubble can also carry one
+control in its top edge (the context bubble's copy icon): it is the last stop for
+the arrow keys, and running it leaves the bubble open so the icon can turn into a
+check mark. Pi owns the overlay but not
 the meaning of keys inside it, so these are the component's own `handleInput`.
 
 **Opening.** The first overlay unfolds upward from the pill over 60 ms

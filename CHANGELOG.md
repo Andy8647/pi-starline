@@ -10,6 +10,35 @@ notes, so write it for someone reading the releases page, not for someone readin
 the diff. A tag with no section here fails the release before anything reaches
 npm.
 
+## [0.15.0] - 2026-12-15
+
+The model pill shows its provider, and the context bubble says how often the
+conversation was compacted and hands you the session file.
+
+### Added
+
+- **The context bubble counts compactions.** `compacted 2× · last at 246k`: how
+  many times this conversation was compacted, and how many tokens it held before
+  the last one. Only the branch you are on counts, and the line is absent when
+  there were none.
+- **Copy the session file's path from the context bubble.** Click the context
+  pill, then the copy icon at the right end of the bubble's top edge: the path of
+  the session's JSONL file is on the clipboard, ready to hand to another agent or
+  a script. The icon is there once the session has a file, so not before the
+  first message and not with `--no-session`.
+
+### Changed
+
+- **The model pill shows its provider's icon.** OpenAI, Anthropic, Google and
+  DeepSeek each have one, the same as in pi-tidy, and every other provider gets a
+  robot. There was no icon here by default before. To go back to none, set
+  `"icons": { "model": "" }`; an `icons.model` you already set is kept as it is.
+
+### Fixed
+
+- Between a compaction and the next reply, the context bubble said "no turn yet".
+  It now says the number is an estimate until the next turn.
+
 ## [0.14.0] - 2026-11-28
 
 Two new pills: the session drawn as a tree of your messages, and what is left on

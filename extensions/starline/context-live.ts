@@ -26,6 +26,8 @@ export type ContextSnapshot = {
 	tokenLabel?: string;
 	/** Latest turn's cache hit rate, already formatted (`󰆼 99.9%`); "" when none. */
 	cacheLabel?: string;
+	/** `icons.mode: "ascii"`: the bubble's copy control is a word, not a glyph. */
+	ascii?: boolean;
 };
 
 let current: ContextSnapshot | undefined;

@@ -141,6 +141,28 @@ describe("renderPillBubble", () => {
 		expect(lines.join("\n")).toContain("· first");
 	});
 
+	it("puts the title action at the right end of the top edge", () => {
+		const titleAction = { label: "C", onSelect: () => {} };
+		const top = render({ content: { ...content, titleAction } })[0] ?? "";
+		expect(strip(top)).toBe(`╭─ 2 messages queued ${"─".repeat(14)} C ─╮`);
+		expect(visibleWidth(top)).toBe(40);
+		expect(top).not.toContain(BACKGROUND);
+
+		const untitled = render({ content: { body: ["x"], titleAction } })[0] ?? "";
+		expect(strip(untitled)).toBe(`╭${"─".repeat(34)} C ─╮`);
+	});
+
+	it("clips the title for the action, and drops the action when neither would fit", () => {
+		const titleAction = { label: "C", onSelect: () => {} };
+		const long = { title: "a title that is too long", body: ["x"], titleAction };
+		const clipped = strip(render({ content: long, width: 20, tab: undefined })[0] ?? "");
+		expect(visibleWidth(clipped)).toBe(20);
+		expect(clipped.endsWith("… ─ C ─╮")).toBe(true);
+		const dropped = strip(render({ content: long, width: 10, tab: undefined })[0] ?? "");
+		expect(visibleWidth(dropped)).toBe(10);
+		expect(dropped).not.toContain("C");
+	});
+
 	it("opens the bottom edge over the pill, like a folder tab", () => {
 		expect(strip(render().at(-1) ?? "")).toBe(`╰──┘${" ".repeat(6)}└${"─".repeat(28)}╯`);
 	});
@@ -477,6 +499,70 @@ describe("choosing a target", () => {
 		expect(tui.requestRender).toHaveBeenCalledTimes(1);
 		bubble.handleInput(DOWN);
 		expect(selectedText()).toContain("two");
+	});
+});
+
+describe("the title action", () => {
+	const open = (body: Parameters<typeof renderPillBubble>[0]["content"]["body"]) => {
+		const { ctx, custom } = fakeContext();
+		const onCopy = vi.fn();
+		const handle = showPillBubble(
+			ctx,
+			{ title: "Context", body, titleAction: { label: "C", onSelect: onCopy } },
+			anchor(),
+		);
+		const done = vi.fn();
+		const bubble = openBubble(custom, done);
+		const [, options] = custom.mock.calls.at(-1) ?? [];
+		const width = (options as { overlayOptions: { width: number } }).overlayOptions.width;
+		const top = () => bubble.render(width)[0] ?? "";
+		return { handle, bubble, done, onCopy, top, column: strip(top()).indexOf("C ─╮") };
+	};
+
+	it("runs on a click and leaves the bubble open", () => {
+		const { handle, bubble, done, onCopy, top, column } = open(["plain"]);
+		top();
+		expect(bubble.handleMouse?.({ type: "press", x: column, y: 0 })).toEqual({ handled: true });
+		expect(bubble.handleMouse?.({ type: "click", x: column, y: 0 })).toEqual({ handled: true });
+		expect(onCopy).toHaveBeenCalledTimes(1);
+		expect(done).not.toHaveBeenCalled();
+		expect(handle.isOpen()).toBe(true);
+	});
+
+	it("answers for its own cells only, not the rest of the edge", () => {
+		const { bubble, onCopy, top, column } = open(["plain"]);
+		top();
+		expect(bubble.handleMouse?.({ type: "click", x: 3, y: 0 })).toBeUndefined();
+		expect(bubble.handleMouse?.({ type: "click", x: column + 2, y: 0 })).toBeUndefined();
+		expect(bubble.handleMouse?.({ type: "click", x: column, y: 1 })).toBeUndefined();
+		expect(onCopy).not.toHaveBeenCalled();
+	});
+
+	it("lights under the pointer and goes out when the pointer moves off it", () => {
+		const { bubble, done, onCopy, top, column } = open(["plain"]);
+		expect(top()).not.toContain(BACKGROUND);
+		bubble.handleMouse?.({ type: "move", x: column, y: 0 });
+		expect(top()).toContain(BACKGROUND);
+		bubble.handleMouse?.({ type: "move", x: 3, y: 1 });
+		expect(top()).not.toContain(BACKGROUND);
+		// Nothing selected again, so Enter closes instead of copying.
+		bubble.handleInput("\r");
+		expect(onCopy).not.toHaveBeenCalled();
+		expect(done).toHaveBeenCalledTimes(1);
+	});
+
+	it("is the last stop for the arrow keys, after the body's targets", () => {
+		const onRow = vi.fn();
+		const { bubble, done, onCopy, top } = open([{ text: "row", onSelect: onRow }]);
+		top();
+		bubble.handleInput("\x1b[B");
+		expect(top()).not.toContain(BACKGROUND);
+		bubble.handleInput("\x1b[B");
+		expect(top()).toContain(BACKGROUND);
+		bubble.handleInput("\r");
+		expect(onCopy).toHaveBeenCalledTimes(1);
+		expect(onRow).not.toHaveBeenCalled();
+		expect(done).not.toHaveBeenCalled();
 	});
 });
 

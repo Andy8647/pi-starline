@@ -1,3 +1,4 @@
+import { visibleWidth } from "@earendil-works/pi-tui";
 import { describe, expect, it } from "vitest";
 import { defaultConfig } from "../extensions/starline/config";
 import {
@@ -6,6 +7,7 @@ import {
 	NERD_DEFAULT_ICONS,
 	RUNTIME_ASCII_SYMBOLS,
 	resolveConfiguredIcons,
+	resolveModelIcon,
 	resolveOsIcon,
 	resolveRuntimeSymbol,
 } from "../extensions/starline/icons";
@@ -28,6 +30,43 @@ describe("icon tables", () => {
 		for (const runtime of runtimeMetadata) {
 			expect(RUNTIME_ASCII_SYMBOLS[runtime.name]).toBeTruthy();
 		}
+	});
+});
+
+describe("resolveModelIcon", () => {
+	const OPENAI = "\uec81";
+	const CLAUDE = "\uec82";
+	const GOOGLE = "\u{f02ad}";
+	const DEEPSEEK = "\u{f18b4}";
+	const ROBOT = "\u{f06a9}";
+
+	it.each([
+		["openai", OPENAI],
+		["openai-codex", OPENAI],
+		["anthropic", CLAUDE],
+		["deepseek", DEEPSEEK],
+		["google", GOOGLE],
+		["google-ai-ultra", GOOGLE],
+		["google-gemini-cli", GOOGLE],
+		["google-vertex", GOOGLE],
+		["openrouter", ROBOT],
+		[undefined, ROBOT],
+	])("gives %s its glyph, one cell wide", (provider, glyph) => {
+		const icon = resolveModelIcon(resolveConfiguredIcons("auto"), provider);
+		expect(icon).toBe(glyph);
+		expect(visibleWidth(icon)).toBe(1);
+	});
+
+	it("lets a configured icon win, and an empty one turn it off", () => {
+		expect(resolveModelIcon(resolveConfiguredIcons("auto", { model: "M" }), "anthropic")).toBe("M");
+		expect(resolveModelIcon(resolveConfiguredIcons("auto", { model: "" }), "anthropic")).toBe("");
+	});
+
+	it("draws no Nerd Font glyph in ascii mode", () => {
+		expect(resolveModelIcon(resolveConfiguredIcons("ascii"), "anthropic")).toBe("");
+		expect(resolveModelIcon(resolveConfiguredIcons("ascii", { model: "M" }), "anthropic")).toBe(
+			"M",
+		);
 	});
 });
 

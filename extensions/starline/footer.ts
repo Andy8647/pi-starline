@@ -27,7 +27,7 @@ import {
 	formatUsernameHostLabel,
 } from "./format";
 import { renderGitSegments } from "./git-segments";
-import { resolveRuntimeSymbol } from "./icons";
+import { resolveModelIcon, resolveRuntimeSymbol } from "./icons";
 import type { LiveContextOverride } from "./live-context";
 import { requestPointerShape } from "./mouse/pointer-shape";
 import { collectPillInputs, type PillSpan, renderPillBar } from "./pill";
@@ -323,10 +323,14 @@ export function installFooter(
 							// While the agent works the spinner takes the icon's slot at the same
 							// display width, so the pill never resizes, and the run's elapsed time
 							// joins the name behind it.
-							modelPillLabel(config.icons.model, state.modelLabel, {
-								ascii: iconMode === "ascii",
-								timing: hooks.getTurnTiming?.(),
-							}),
+							modelPillLabel(
+								resolveModelIcon(config.icons, ctx.model?.provider),
+								state.modelLabel,
+								{
+									ascii: iconMode === "ascii",
+									timing: hooks.getTurnTiming?.(),
+								},
+							),
 						)
 					: "";
 				// "off" reads as no thinking at all, matching the editor metadata line.
@@ -416,6 +420,7 @@ export function installFooter(
 					tokens: contextTabTokens,
 					tokenLabel: state.tokenLabel,
 					cacheLabel: state.cacheHitLabel,
+					ascii: iconMode === "ascii",
 				});
 				const git = renderGitSegments(state, config, theme, colorSource);
 				const renderVariable = (name: string): string => {
