@@ -213,7 +213,12 @@ describe("renderPillBubble", () => {
 type BubbleComponent = {
 	render(width: number): string[];
 	handleInput(data: string): void;
-	handleMouse?(event: { type?: string; x: number; y: number }): { handled?: boolean } | undefined;
+	handleMouse?(event: {
+		type?: string;
+		x: number;
+		y: number;
+		wheelDelta?: number;
+	}): { handled?: boolean } | undefined;
 };
 
 function fakeContext(hasUI = true) {
@@ -673,5 +678,124 @@ describe("the current target", () => {
 		handle.refresh();
 		// Moved by the user: a refresh no longer pulls it back.
 		expect(highlighted()).toContain("b");
+	});
+});
+
+describe("scrolling and keepOpen body targets", () => {
+	const DOWN = "\x1b[B";
+	const UP = "\x1b[A";
+	const PAGE_DOWN = "\x1b[6~";
+	const PAGE_UP = "\x1b[5~";
+	const ENTER = "\r";
+
+	it("clips tall bubbles to maxHeight with a scrollbar thumb and top-edge range badge", () => {
+		const lines = renderPillBubble({
+			content: {
+				title: "Tree",
+				body: Array.from({ length: 12 }, (_, i) => `item ${i + 1}`),
+				hint: "scroll me",
+			},
+			width: 40,
+			background: BACKGROUND,
+			foreground: "",
+			maxHeight: 8,
+			scrollOffset: 0,
+		});
+		expect(lines).toHaveLength(8);
+		for (const line of lines) expect(visibleWidth(line)).toBe(40);
+		const plain = lines.map(strip);
+		expect(plain[0]).toContain("1–5/12");
+		expect(plain[1]).toContain("item 1");
+		expect(plain[5]).toContain("item 5");
+		expect(plain[6]).toContain("scroll me");
+		expect(plain.slice(1, 6).some((line) => line.endsWith("┃"))).toBe(true);
+	});
+
+	it("scrolls with wheel and keyboard, keeping target clicks aligned and ignoring off-screen rows", () => {
+		const picked: number[] = [];
+		const { ctx, custom } = fakeContext();
+		showPillBubble(
+			ctx,
+			{
+				title: "List",
+				body: Array.from({ length: 10 }, (_, i) => ({
+					text: `row ${i + 1}`,
+					onSelect: () => picked.push(i + 1),
+				})),
+				hint: "esc",
+				maxHeight: 7,
+			},
+			anchor(),
+		);
+		const [factory, options] = custom.mock.calls.at(-1) ?? [];
+		const width = (options as { overlayOptions: { width: number } }).overlayOptions.width;
+		const tui = { requestRender: vi.fn(), terminal: { rows: 20 } };
+		const done = vi.fn();
+		const bubble = (factory as (...args: unknown[]) => BubbleComponent)(tui, {}, {}, done);
+
+		// 7 total rows = top + 4 body + hint + bottom -> rows 1..4 visible.
+		const initial = bubble.render(width).map(strip);
+		expect(initial).toHaveLength(7);
+		expect(initial[1]).toContain("row 1");
+		expect(initial[4]).toContain("row 4");
+
+		// Wheel down by 3 shifts viewport to rows 4..7.
+		expect(bubble.handleMouse?.({ type: "wheel", x: 3, y: 2, wheelDelta: 3 })).toEqual({
+			handled: true,
+		});
+		const afterWheel = bubble.render(width).map(strip);
+		expect(afterWheel[1]).toContain("row 4");
+		expect(afterWheel[4]).toContain("row 7");
+
+		// PageDown / PageUp jump by viewport - 1.
+		bubble.handleInput(PAGE_DOWN);
+		expect(bubble.render(width).map(strip)[4]).toContain("row 10");
+		bubble.handleInput(PAGE_UP);
+		expect(bubble.render(width).map(strip)[1]).toContain("row 4");
+
+		// Arrow keys reveal targets outside the viewport.
+		bubble.handleInput(DOWN);
+		expect(bubble.render(width).map(strip)[1]).toContain("row 1");
+		bubble.handleInput(UP);
+		expect(bubble.render(width).map(strip)[4]).toContain("row 10");
+
+		// Clicking visible row 4 (index 10) fires row 10 and closes the bubble.
+		expect(bubble.handleMouse?.({ type: "click", x: 3, y: 4 })).toEqual({ handled: true });
+		expect(picked).toEqual([10]);
+		expect(done).toHaveBeenCalledTimes(1);
+	});
+
+	it("leaves wheel events unhandled when the bubble fits without scrolling", () => {
+		const { ctx, custom } = fakeContext();
+		showPillBubble(ctx, { body: ["short"] }, anchor());
+		const bubble = openBubble(custom, vi.fn());
+		bubble.render(30);
+		expect(bubble.handleMouse?.({ type: "wheel", x: 3, y: 1, wheelDelta: 3 })).toBeUndefined();
+	});
+
+	it("keeps a body keepOpen target selected on pointer leave and keeps the bubble open on Enter", () => {
+		const onToggle = vi.fn();
+		const { ctx, custom } = fakeContext();
+		const handle = showPillBubble(
+			ctx,
+			{
+				title: "Tree",
+				body: ["plain", { text: "⋮ 5 turns", keepOpen: true, onSelect: onToggle }],
+			},
+			anchor(),
+		);
+		const done = vi.fn();
+		const bubble = openBubble(custom, done);
+		const [, options] = custom.mock.calls.at(-1) ?? [];
+		const width = (options as { overlayOptions: { width: number } }).overlayOptions.width;
+		bubble.render(width);
+
+		bubble.handleMouse?.({ type: "move", x: 3, y: 2 });
+		bubble.handleMouse?.({ type: "move", x: 3, y: 1 });
+		bubble.handleInput(ENTER);
+
+		expect(onToggle).toHaveBeenCalledTimes(1);
+		expect(done).not.toHaveBeenCalled();
+		expect(handle.isOpen()).toBe(true);
 	});
 });

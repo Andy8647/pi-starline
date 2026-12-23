@@ -1,6 +1,8 @@
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { visibleWidth } from "@earendil-works/pi-tui";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { closePillBubble } from "../extensions/starline/pill-bubble";
+import { resetTreeCache, showTreeBubble } from "../extensions/starline/tree-pill";
 import {
 	buildTurnGraph,
 	type GraphRow,
@@ -303,7 +305,8 @@ describe("renderTurnGraph", () => {
 			parent = `a${turn}`;
 		}
 		entries.push(label("l1", "a9", "u5", "midpoint"));
-		const rows = renderTurnGraph(graphOf(entries, "l1"), 40);
+		const graph = graphOf(entries, "l1");
+		const rows = renderTurnGraph(graph, 40);
 		expect(plain(rows)).toEqual([
 			"● turn 1",
 			"⋮ 3 turns",
@@ -312,6 +315,26 @@ describe("renderTurnGraph", () => {
 			"● turn 8",
 			"● turn 9                          ← here",
 		]);
+		expect(rows[1]?.foldId).toBe("u2");
+		expect(rows[1]?.entryId).toBeUndefined();
+		expect(rows[3]?.foldId).toBe("u6");
+
+		// Expanding one fold reveals only its hidden turns, keeping the other folded.
+		const expandedFirst = renderTurnGraph(graph, 40, { expanded: new Set(["u2"]) });
+		expect(plain(expandedFirst)).toEqual([
+			"● turn 1",
+			"● turn 2",
+			"● turn 3",
+			"● turn 4",
+			"● turn 5 [midpoint]",
+			"⋮ 2 turns",
+			"● turn 8",
+			"● turn 9                          ← here",
+		]);
+		expect(expandedFirst[1]?.entryId).toBe("u2");
+		expect(expandedFirst[2]?.entryId).toBe("u3");
+		expect(expandedFirst[3]?.entryId).toBe("u4");
+		expect(expandedFirst[5]?.foldId).toBe("u6");
 	});
 
 	it("leaves no reset in a cut row, so dim and the hover fill reach its end", () => {
@@ -341,5 +364,83 @@ describe("relativeTime", () => {
 		expect(relativeTime("2026-11-28T07:00:00Z", now)).toBe("5h ago");
 		expect(relativeTime("2026-11-20T12:00:00Z", now)).toBe("8d ago");
 		expect(relativeTime(undefined, now)).toBeUndefined();
+	});
+});
+
+describe("showTreeBubble folds and scrolling", () => {
+	const strip = (text: string) => text.replace(/\x1b\[[0-9;]*m/g, "");
+
+	afterEach(() => {
+		closePillBubble();
+		resetTreeCache();
+	});
+
+	it("expands a folded run in place when clicked, keeps the bubble open, and scrolls on tall trees", () => {
+		const entries: FakeEntry[] = [];
+		let parent: string | null = null;
+		for (let turn = 1; turn <= 14; turn += 1) {
+			entries.push(user(`u${turn}`, `turn ${turn}`, parent));
+			entries.push(assistant(`a${turn}`, `reply ${turn}`, `u${turn}`));
+			parent = `a${turn}`;
+		}
+		const sessionManager = {
+			...fakeManager(entries, "a14"),
+			getHeader: () => undefined,
+		};
+		const custom = vi.fn().mockResolvedValue(undefined);
+		const setEditorText = vi.fn();
+		const notify = vi.fn();
+		const ctx = {
+			hasUI: true,
+			sessionManager,
+			ui: { custom, setEditorText, notify },
+		} as unknown as ExtensionContext;
+
+		showTreeBubble(ctx);
+		expect(custom).toHaveBeenCalledTimes(1);
+		const [factory, options] = custom.mock.calls[0] ?? [];
+		const width = (options as { overlayOptions: { width: number } }).overlayOptions.width;
+		const tui = { requestRender: vi.fn(), terminal: { rows: 10 } };
+		const done = vi.fn();
+		const bubble = (
+			factory as (...args: unknown[]) => {
+				render(w: number): string[];
+				handleInput(data: string): void;
+				handleMouse(event: {
+					type?: string;
+					x: number;
+					y: number;
+					wheelDelta?: number;
+				}): { handled?: boolean } | undefined;
+			}
+		)(tui, {}, {}, done);
+
+		const before = bubble.render(width).map(strip);
+		const foldRow = before.findIndex((line) => line.includes("⋮ 11 turns"));
+		expect(foldRow).toBeGreaterThan(0);
+
+		// Clicking the fold expands it in place without closing the bubble.
+		expect(bubble.handleMouse({ type: "click", x: 3, y: foldRow })).toEqual({ handled: true });
+		expect(done).not.toHaveBeenCalled();
+
+		const after = bubble.render(width).map(strip);
+		// Terminal height 10 caps the bubble at 8 rows (leaving room for footer + top row).
+		expect(after).toHaveLength(8);
+		expect(after.join("\n")).toContain("● turn 2");
+		expect(after.join("\n")).not.toContain("⋮ 11 turns");
+		expect(after.some((line) => line.endsWith("┃"))).toBe(true);
+
+		// Wheel down scrolls to later turns and lets the user click an expanded turn.
+		expect(bubble.handleMouse({ type: "wheel", x: 3, y: 2, wheelDelta: 6 })).toEqual({
+			handled: true,
+		});
+		const scrolled = bubble.render(width).map(strip);
+		expect(scrolled.join("\n")).toContain("● turn 8");
+
+		const turn8Row = scrolled.findIndex((line) => line.includes("● turn 8"));
+		expect(turn8Row).toBeGreaterThan(0);
+		expect(bubble.handleMouse({ type: "click", x: 3, y: turn8Row })).toEqual({ handled: true });
+		expect(done).toHaveBeenCalledTimes(1);
+		expect(setEditorText).toHaveBeenCalledWith("/tree");
 	});
 });

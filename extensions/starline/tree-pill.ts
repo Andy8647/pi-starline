@@ -23,8 +23,8 @@ import { readFileSync } from "node:fs";
 import type { ExtensionCommandContext, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { InteractiveMode } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth } from "@earendil-works/pi-tui";
-import type { PillAnchor, PillBubbleLine } from "../../types/pill-api";
-import { showPillBubble } from "./pill-bubble";
+import type { PillAnchor, PillBubbleHandle, PillBubbleLine } from "../../types/pill-api";
+import { type StarlineBubbleContent, type StarlineBubbleLine, showPillBubble } from "./pill-bubble";
 import { installPrototypePatch } from "./prototype-patch-registry";
 import {
 	buildTurnGraph,
@@ -189,31 +189,48 @@ export function showTreeBubble(ctx: ExtensionContext, pill?: PillAnchor): void {
 		return;
 	}
 	const width = rowBudget();
-	const body: PillBubbleLine[] = [];
 	const lineage = lineageLine(ctx, width);
-	if (lineage) body.push(lineage, "");
-	for (const row of renderTurnGraph(graph, width)) {
-		const entryId = row.entryId;
-		body.push(entryId ? { text: row.text, onSelect: () => openInTree(entryId, ctx) } : row.text);
-	}
-	body.push("", {
-		text: "▸ Copy this branch into a new session",
-		onSelect: () => dispatch("/starline tree clone", ctx),
-	});
 	const branches = graph.tips > 1 ? `Tree · ${graph.tips} branches` : "Tree";
-	// Static content: the bubble is a menu, and a body that re-reads the tree while
-	// it is open can change height under an overlay whose rows were already placed.
-	showPillBubble(
-		ctx,
-		{
+	const expanded = new Set<string>();
+	let handle: PillBubbleHandle | undefined;
+
+	// Snapshot `graph` when opened so background updates do not shift rows under
+	// the pointer; only clicking a `⋮ N turns` fold refreshes the body in place.
+	const buildContent = (): StarlineBubbleContent => {
+		const body: StarlineBubbleLine[] = [];
+		if (lineage) body.push(lineage, "");
+		for (const row of renderTurnGraph(graph, width, { expanded })) {
+			const entryId = row.entryId;
+			const foldId = row.foldId;
+			if (entryId) {
+				body.push({ text: row.text, onSelect: () => openInTree(entryId, ctx) });
+			} else if (foldId) {
+				body.push({
+					text: row.text,
+					keepOpen: true,
+					onSelect: () => {
+						expanded.add(foldId);
+						handle?.refresh();
+					},
+				});
+			} else {
+				body.push(row.text);
+			}
+		}
+		body.push("", {
+			text: "▸ Copy this branch into a new session",
+			onSelect: () => dispatch("/starline tree clone", ctx),
+		});
+		return {
 			title: branches,
 			body,
 			hint: "click a turn to open it in /tree",
 			maxWidth: BUBBLE_MAX_WIDTH,
 			underlineTargets: false,
-		},
-		pill,
-	);
+		};
+	};
+
+	handle = showPillBubble(ctx, buildContent, pill);
 }
 
 export function parseTreeCommand(args: string): { verb: TreeVerb } | undefined {

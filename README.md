@@ -33,12 +33,12 @@ Starline makes Pi's fullscreen mode feel like a finished terminal app:
 - **Queue:** an inbox icon and a count while messages wait; click to read them.
 - **Subagents:** with [pi-subagents](https://github.com/nicobailon/pi-subagents), a count of running subagents; click for agent, model, time and tokens, live.
 - **Context:** click for the window split into what fills it — system prompt, tool schemas, MCP tools, memory, skills and the conversation — as a grid with a legend, plus the session's token totals and how many times it was compacted. The icon in its top edge copies the path of the session's JSONL file.
-- **Tree:** the branch you are on, and how many others exist; click it for the session drawn as a tree of your messages, where a click opens that turn in `/tree`. `/starline tree` does the same from the keyboard.
+- **Tree:** the branch you are on, and how many others exist; click it for the session drawn as a tree of your messages, where clicking `⋮ N turns` expands folded stretches, tall trees scroll with the mouse wheel or arrow keys, and clicking a turn opens it in `/tree`. `/starline tree` does the same from the keyboard.
 - **Throughput:** the last reply's tokens per second; click for a scatter of every reply's rate against how full the context was, coloured by how fast it ran.
 - **Your extension's pill:** a small published API lets any extension open the same bubble with its own content. See [Clickable pills for other extensions](https://github.com/Andy8647/pi-starline/blob/main/docs/pill-api.md).
 - **Your extension's hint:** the right end of the editor's top rule is another published slot, so an extension can say one thing there without spending a row. See [Hints on the editor's top rule](https://github.com/Andy8647/pi-starline/blob/main/docs/editor-hints.md).
 - Clicking anywhere else on screen closes the bubble, and the click still does what it would have done: the caret moves, the line gets selected.
-- Every action also runs from the keyboard as `/starline <name>`, and the pointer turns into a hand over anything clickable.
+- Every action also runs from the keyboard as `/starline <name>`. In terminals that support OSC 22 (Ghostty, kitty, foot), the pointer turns into a hand over anything clickable; terminals without OSC 22 (such as Windows Terminal) keep their normal pointer while hover and click work as usual.
 
 **Editor**
 

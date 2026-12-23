@@ -76,6 +76,14 @@ export type GraphRow = {
 	text: string;
 	/** The entry a click opens in `/tree`. Absent for rows that go nowhere. */
 	entryId?: string;
+	/** Stable id of a folded run (`⋮ N turns`); clicking expands those hidden turns. */
+	foldId?: string;
+};
+
+export type RenderTurnGraphOptions = {
+	now?: number;
+	/** Fold ids whose hidden runs should be rendered expanded. */
+	expanded?: ReadonlySet<string>;
 };
 
 /** A message's visible text, with images and tool blocks dropped. */
@@ -255,27 +263,50 @@ function runFrom(start: TurnNode): TurnNode[] {
 	return run;
 }
 
+type FoldSpan = {
+	/** Stable id for this hidden run: its first hidden turn's entryId. */
+	id: string;
+	count: number;
+};
+
 /**
  * Which turns of a run to draw. The first and the last few always; a turn with a
  * label or the one the session is on too, since those are what a reader looks for.
+ * Any hidden stretch whose id is in `expanded` is emitted in full instead of folded.
  */
-function visibleTurns(run: readonly TurnNode[]): Array<TurnNode | number> {
+function visibleTurns(
+	run: readonly TurnNode[],
+	expanded?: ReadonlySet<string>,
+): Array<TurnNode | FoldSpan> {
 	if (run.length <= FOLD_ABOVE) return [...run];
 	const keep = run.map(
 		(turn, index) =>
 			index === 0 || index >= run.length - FOLD_KEEP_TAIL || turn.here || !!turn.label,
 	);
-	const out: Array<TurnNode | number> = [];
-	let hidden = 0;
+	const out: Array<TurnNode | FoldSpan> = [];
+	let hiddenStart: number | undefined;
 	run.forEach((turn, index) => {
 		if (keep[index]) {
-			// One hidden turn costs the same row as the fold that would replace it.
-			if (hidden === 1) out.push(run[index - 1] as TurnNode);
-			else if (hidden > 1) out.push(hidden);
-			hidden = 0;
+			if (hiddenStart !== undefined) {
+				const count = index - hiddenStart;
+				// One hidden turn costs the same row as the fold that would replace it.
+				if (count === 1) {
+					out.push(run[hiddenStart] as TurnNode);
+				} else if (count > 1) {
+					const first = run[hiddenStart] as TurnNode;
+					if (expanded?.has(first.entryId)) {
+						for (let cursor = hiddenStart; cursor < index; cursor += 1) {
+							out.push(run[cursor] as TurnNode);
+						}
+					} else {
+						out.push({ id: first.entryId, count });
+					}
+				}
+				hiddenStart = undefined;
+			}
 			out.push(turn);
-		} else {
-			hidden += 1;
+		} else if (hiddenStart === undefined) {
+			hiddenStart = index;
 		}
 	});
 	return out;
@@ -320,21 +351,30 @@ function layoutRow(left: string, right: string, width: number, dim: boolean): st
  * rest `○` and dimmed. When the session has more than one first message, they
  * hang off a `◇ session start` row.
  */
-export function renderTurnGraph(graph: TurnGraph, width: number, now = Date.now()): GraphRow[] {
+export function renderTurnGraph(
+	graph: TurnGraph,
+	width: number,
+	nowOrOptions: number | RenderTurnGraphOptions = Date.now(),
+): GraphRow[] {
+	const now = typeof nowOrOptions === "number" ? nowOrOptions : (nowOrOptions.now ?? Date.now());
+	const expanded = typeof nowOrOptions === "number" ? undefined : nowOrOptions.expanded;
 	const rows: GraphRow[] = [];
 	const inner = Math.max(20, width);
 
 	/** Draw a run, its first turn after `connector`, then whatever forks off its end. */
 	const drawRun = (start: TurnNode, prefix: string, connector: string): void => {
 		const run = runFrom(start);
-		const items = visibleTurns(run);
+		const items = visibleTurns(run, expanded);
 		// The column of the first turn, behind a rail while a sibling branch follows.
 		// The rest of the run, and whatever forks off it, carry on from there.
 		const rail = prefix + (connector === BRANCH ? CONTINUE : connector === LAST ? INDENT : "");
 		items.forEach((item, index) => {
 			const lead = index === 0 ? prefix + connector : rail;
-			if (typeof item === "number") {
-				rows.push({ text: layoutRow(`${lead}${FOLD} ${item} turns`, "", inner, true) });
+			if (!("entryId" in item)) {
+				rows.push({
+					text: layoutRow(`${lead}${FOLD} ${item.count} turns`, "", inner, true),
+					foldId: item.id,
+				});
 				return;
 			}
 			const marker = item.onPath ? ON_PATH : OFF_PATH;
