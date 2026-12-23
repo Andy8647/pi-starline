@@ -30,7 +30,12 @@ import {
 	visibleWidth,
 	wrapTextWithAnsi,
 } from "@earendil-works/pi-tui";
-import type { PillAnchor, PillBubbleContent, PillBubbleHandle } from "../../types/pill-api";
+import type {
+	PillAnchor,
+	PillBubbleContent,
+	PillBubbleHandle,
+	PillBubbleLine,
+} from "../../types/pill-api";
 import { requestPointerShape } from "./mouse/pointer-shape";
 import { contrastTextSgr } from "./pill";
 import { resolveBackgroundSgr, type ThemeLike, toForegroundSgr } from "./style";
@@ -46,13 +51,30 @@ export type {
 } from "../../types/pill-api";
 
 /**
+ * Internal body line type: adds `keepOpen` for in-place toggles (such as
+ * expanding folded tree turns) without widening the published `pill-api.d.ts`.
+ */
+export type StarlineBubbleLine =
+	| PillBubbleLine
+	| {
+			text: string;
+			onSelect: () => void;
+			current?: boolean;
+			/** Running this row leaves the bubble open instead of dismissing it. */
+			keepOpen?: boolean;
+	  };
+
+/**
  * Layout knobs only Starline's own bubbles use. Kept out of the published
  * `PillBubbleContent`: no other extension has asked for them, and a field in that
  * file is a promise to every extension that compiles against it.
  */
-export type StarlineBubbleContent = PillBubbleContent & {
+export type StarlineBubbleContent = Omit<PillBubbleContent, "body"> & {
+	body: readonly StarlineBubbleLine[];
 	/** Columns the bubble may grow to, instead of the usual 64. */
 	maxWidth?: number;
+	/** Maximum total rows the bubble may occupy (borders and hint included). */
+	maxHeight?: number;
 	/**
 	 * Underline click targets. Off for a body where nearly every row is one: the
 	 * underlines then mark nothing, and the hover fill still shows what a click hits.
@@ -84,6 +106,8 @@ const BOX = {
 	bottomRight: "╯",
 	horizontal: "─",
 	vertical: "│",
+	/** Scrollbar thumb drawn on the right border when the body scrolls. */
+	thumb: "┃",
 	/** The edge turning down into the opening over the pill, on each side. */
 	openLeft: "┘",
 	openRight: "└",
@@ -103,6 +127,7 @@ const TITLE_ACTION_CHROME = 3;
 
 /** A click target's cells in the rendered bubble. */
 type BubbleTarget = {
+	/** Rendered row range in the overlay, or -1 when scrolled out of view. */
 	startLine: number;
 	endLine: number;
 	/** Columns [start, end) when the target is not the whole row. */
@@ -110,6 +135,8 @@ type BubbleTarget = {
 	endColumn?: number;
 	/** Running it leaves the bubble on screen. */
 	keepOpen?: boolean;
+	/** Drop selection when the pointer leaves this target (title-edge buttons). */
+	clearOnLeave?: boolean;
 	onSelect: () => void;
 };
 
@@ -117,7 +144,7 @@ type BubbleTarget = {
  * The target a bubble opens with selected: the first one marked `current`, as an
  * index into the targets (the object lines, in order).
  */
-export function currentTargetIndex(content: PillBubbleContent): number | undefined {
+export function currentTargetIndex(content: StarlineBubbleContent): number | undefined {
 	let index = 0;
 	for (const line of content.body) {
 		if (typeof line === "string") continue;
@@ -132,6 +159,7 @@ type BubbleMouseEvent = {
 	x: number;
 	y: number;
 	width?: number;
+	wheelDelta?: number;
 };
 
 type BubbleMouseResult = { handled?: boolean };
@@ -239,7 +267,19 @@ function buildBubble(input: {
 	tab?: BubbleTab;
 	/** Index into the targets of the row drawn as selected. */
 	selected?: number;
-}): { lines: string[]; targets: BubbleTarget[] } {
+	/** Total row budget including borders and hint; undefined means unbounded. */
+	maxHeight?: number;
+	/** First visible body row (0-based) when scrolling. */
+	scrollOffset?: number;
+	/** Adjust scrollOffset just enough to bring the selected body target into view. */
+	revealSelected?: boolean;
+}): {
+	lines: string[];
+	targets: BubbleTarget[];
+	scrollOffset: number;
+	maxScroll: number;
+	viewportHeight: number;
+} {
 	const width = Math.max(8, Math.floor(input.width));
 	const innerWidth = Math.max(1, width - 4);
 	const background = input.background;
@@ -248,43 +288,118 @@ function buildBubble(input: {
 	// background; nothing inside the box is filled.
 	const line = `${DEFAULT_BG}${toForegroundSgr(background) ?? ""}`;
 	const side = `${line}${BOX.vertical}${RESET}`;
+	const thumbSide = `${line}${BOX.thumb}${RESET}`;
 
-	const row = (text: string, style = "") =>
+	const row = (text: string, style = "", rightEdge = side) =>
 		// The style starts after the left padding and ends before the right, so an
 		// underline covers the words and not the margin around them.
-		`${side} ${style}${text}${STYLE_OFF}${" ".repeat(Math.max(0, innerWidth - visibleWidth(text)))} ${side}`;
-	const selectedRow = (text: string) =>
+		`${side} ${style}${text}${STYLE_OFF}${" ".repeat(Math.max(0, innerWidth - visibleWidth(text)))} ${rightEdge}`;
+	const selectedRow = (text: string, rightEdge = side) =>
 		`${side}${background}${foreground} ${text}${" ".repeat(
 			Math.max(0, innerWidth - visibleWidth(text)),
-		)} ${RESET}${side}`;
+		)} ${RESET}${rightEdge}`;
+
+	type BodyRowSpec = { text: string; selected: boolean; style: string };
+	type BodyTargetSpec = {
+		bodyStart: number;
+		bodyEnd: number;
+		keepOpen?: boolean;
+		onSelect: () => void;
+	};
+
+	const bodyRows: BodyRowSpec[] = [];
+	const bodyTargets: BodyTargetSpec[] = [];
+
+	for (const entry of input.content.body) {
+		const text = typeof entry === "string" ? entry : entry.text;
+		const bodyStart = bodyRows.length;
+		const isSelected = typeof entry !== "string" && bodyTargets.length === input.selected;
+		const style =
+			typeof entry === "string" || input.content.underlineTargets === false ? "" : UNDERLINE;
+		// A clickable line is underlined so it reads as a target, and filled in the
+		// pill's colour while it is the selected one.
+		for (const wrapped of wrapTextWithAnsi(text, innerWidth)) {
+			bodyRows.push({ text: wrapped, selected: isSelected, style });
+		}
+		if (typeof entry !== "string" && bodyRows.length > bodyStart) {
+			bodyTargets.push({
+				bodyStart,
+				bodyEnd: bodyRows.length - 1,
+				keepOpen: "keepOpen" in entry ? entry.keepOpen : undefined,
+				onSelect: entry.onSelect,
+			});
+		}
+	}
+
+	const chromeRows = 2 + (input.content.hint ? 1 : 0);
+	const totalBody = bodyRows.length;
+	const viewportHeight =
+		input.maxHeight !== undefined && totalBody + chromeRows > input.maxHeight
+			? Math.max(1, input.maxHeight - chromeRows)
+			: totalBody;
+	const maxScroll = Math.max(0, totalBody - viewportHeight);
+	let scrollOffset = clamp(Math.floor(input.scrollOffset ?? 0), 0, maxScroll);
+	if (
+		input.revealSelected &&
+		maxScroll > 0 &&
+		input.selected !== undefined &&
+		input.selected >= 0 &&
+		input.selected < bodyTargets.length
+	) {
+		const focus = bodyTargets[input.selected];
+		if (focus) {
+			if (focus.bodyStart < scrollOffset) scrollOffset = focus.bodyStart;
+			else if (focus.bodyEnd >= scrollOffset + viewportHeight) {
+				scrollOffset = focus.bodyEnd - viewportHeight + 1;
+			}
+			scrollOffset = clamp(scrollOffset, 0, maxScroll);
+		}
+	}
+
+	const thumbSize =
+		maxScroll > 0 ? Math.max(1, Math.round((viewportHeight / totalBody) * viewportHeight)) : 0;
+	const thumbStart =
+		maxScroll > 0 ? Math.round((scrollOffset / maxScroll) * (viewportHeight - thumbSize)) : 0;
 
 	// Row 0 is the top edge. It is drawn last: its action comes after the body's
 	// targets, so whether it is selected is only known once those are counted.
 	const lines: string[] = [""];
-	const targets: BubbleTarget[] = [];
-
-	for (const entry of input.content.body) {
-		const text = typeof entry === "string" ? entry : entry.text;
-		const startLine = lines.length;
-		const isSelected = typeof entry !== "string" && targets.length === input.selected;
-		// A clickable line is underlined so it reads as a target, and filled in the
-		// pill's colour while it is the selected one.
-		for (const wrapped of wrapTextWithAnsi(text, innerWidth)) {
-			if (isSelected) lines.push(selectedRow(wrapped));
-			else
-				lines.push(
-					row(
-						wrapped,
-						typeof entry === "string" || input.content.underlineTargets === false ? "" : UNDERLINE,
-					),
-				);
-		}
-		if (typeof entry !== "string" && lines.length > startLine) {
-			targets.push({ startLine, endLine: lines.length - 1, onSelect: entry.onSelect });
-		}
+	for (let offset = 0; offset < viewportHeight; offset += 1) {
+		const spec = bodyRows[scrollOffset + offset];
+		if (!spec) break;
+		const rightEdge =
+			maxScroll > 0 && offset >= thumbStart && offset < thumbStart + thumbSize ? thumbSide : side;
+		lines.push(
+			spec.selected ? selectedRow(spec.text, rightEdge) : row(spec.text, spec.style, rightEdge),
+		);
 	}
 
-	if (input.content.hint) lines.push(row(input.content.hint, DIM));
+	const targets: BubbleTarget[] = bodyTargets.map((target) => {
+		const visStart = Math.max(target.bodyStart, scrollOffset);
+		const visEnd = Math.min(target.bodyEnd, scrollOffset + viewportHeight - 1);
+		if (visStart > visEnd) {
+			return {
+				startLine: -1,
+				endLine: -1,
+				keepOpen: target.keepOpen,
+				onSelect: target.onSelect,
+			};
+		}
+		return {
+			startLine: visStart - scrollOffset + 1,
+			endLine: visEnd - scrollOffset + 1,
+			keepOpen: target.keepOpen,
+			onSelect: target.onSelect,
+		};
+	});
+
+	if (input.content.hint) {
+		const hint =
+			visibleWidth(input.content.hint) > innerWidth
+				? truncateToWidth(input.content.hint, innerWidth, "…")
+				: input.content.hint;
+		lines.push(row(hint, DIM));
+	}
 
 	let action = input.content.titleAction;
 	let actionWidth = action ? visibleWidth(action.label) + TITLE_ACTION_CHROME : 0;
@@ -293,14 +408,24 @@ function buildBubble(input: {
 		action = undefined;
 		actionWidth = 0;
 	}
+	const scrollBadge =
+		!action && maxScroll > 0
+			? `${scrollOffset + 1}–${scrollOffset + viewportHeight}/${totalBody}`
+			: undefined;
+	let scrollBadgeWidth = scrollBadge ? visibleWidth(scrollBadge) + TITLE_ACTION_CHROME : 0;
 	const title = input.content.title
 		? truncateToWidth(input.content.title, Math.max(1, width - 6 - actionWidth), "…")
 		: "";
+	const titleCols = title ? visibleWidth(title) + 3 : 0;
+	// Drop the range badge rather than squeezing the title; the right-edge thumb remains.
+	if (scrollBadge && width - 2 - titleCols - scrollBadgeWidth < 1) {
+		scrollBadgeWidth = 0;
+	}
+	const rightCols = action ? actionWidth : scrollBadgeWidth;
+
 	let top = `${line}${BOX.topLeft}`;
 	if (title) top += `${BOX.horizontal} ${BOLD}${title}${STYLE_OFF} `;
-	top += BOX.horizontal.repeat(
-		Math.max(0, width - 2 - actionWidth - (title ? visibleWidth(title) + 3 : 0)),
-	);
+	top += BOX.horizontal.repeat(Math.max(0, width - 2 - rightCols - titleCols));
 	if (action) {
 		const label = ` ${action.label} `;
 		top +=
@@ -314,8 +439,11 @@ function buildBubble(input: {
 			startColumn: width - 2 - visibleWidth(label),
 			endColumn: width - 2,
 			keepOpen: true,
+			clearOnLeave: true,
 			onSelect: action.onSelect,
 		});
+	} else if (scrollBadge && scrollBadgeWidth > 0) {
+		top += ` ${DIM}${scrollBadge}${STYLE_OFF} ${BOX.horizontal}`;
 	}
 	lines[0] = `${top}${BOX.topRight}${RESET}`;
 
@@ -329,7 +457,7 @@ function buildBubble(input: {
 	}
 	lines.push(`${line}${bottom}${BOX.bottomRight}${RESET}`);
 
-	return { lines, targets };
+	return { lines, targets, scrollOffset, maxScroll, viewportHeight };
 }
 
 /**
@@ -345,6 +473,8 @@ export function renderPillBubble(input: {
 	attached?: boolean;
 	tab?: BubbleTab;
 	selected?: number;
+	maxHeight?: number;
+	scrollOffset?: number;
 }): string[] {
 	return buildBubble(input).lines;
 }
@@ -460,6 +590,8 @@ export function showPillBubble(
 	 */
 	let selected = currentTargetIndex(content);
 	let selectionMoved = false;
+	let scrollOffset = 0;
+	let revealSelected = selected !== undefined;
 	let mounts = 0;
 	const closeCallbacks: Array<() => void> = [];
 	/** The overlay on screen now; replaced when a refresh needs a wider one. */
@@ -487,7 +619,13 @@ export function showPillBubble(
 			} catch {
 				return;
 			}
-			if (!selectionMoved) selected = currentTargetIndex(content);
+			if (!selectionMoved) {
+				const nextSelected = currentTargetIndex(content);
+				if (nextSelected !== selected) {
+					selected = nextSelected;
+					if (selected !== undefined) revealSelected = true;
+				}
+			}
 			const needed = pillBubbleWidth(content, terminalWidth, anchor);
 			if (needed > width) {
 				width = needed;
@@ -527,6 +665,8 @@ export function showPillBubble(
 				(tui, theme, _keybindings, done) => {
 					let mounted = true;
 					let targets: BubbleTarget[] = [];
+					let maxScroll = 0;
+					let viewportHeight = 1;
 					const repaint = () => {
 						if (mounted) (tui as { requestRender?: () => void }).requestRender?.();
 					};
@@ -558,16 +698,27 @@ export function showPillBubble(
 					// refresh never shows a frame with no bubble at all.
 					previous?.dismiss();
 
-					const select = (index: number | undefined) => {
+					const select = (index: number | undefined, reveal = false) => {
 						selectionMoved = true;
-						if (index === selected) return;
+						if (reveal) revealSelected = true;
+						if (index === selected && !reveal) return;
 						selected = index;
 						repaint();
 					};
 					const runSelected = () => {
 						const target = selected === undefined ? undefined : targets[selected];
 						if (!target?.keepOpen) handle.close();
+						else if (!target.clearOnLeave) revealSelected = true;
 						target?.onSelect();
+					};
+
+					const maxBubbleHeight = (): number => {
+						const terminalRows =
+							(tui as { terminal?: { rows?: number } }).terminal?.rows ?? process.stdout.rows ?? 24;
+						// Keep the footer row (offsetY: -1) and one breathing row at the top.
+						const screenCap = Math.max(4, terminalRows - 2);
+						if (content.maxHeight === undefined) return screenCap;
+						return Math.min(Math.max(4, Math.floor(content.maxHeight)), screenCap);
 					};
 
 					return {
@@ -583,7 +734,17 @@ export function showPillBubble(
 								attached: placement.attached,
 								tab: placement.tab,
 								selected,
+								maxHeight: maxBubbleHeight(),
+								scrollOffset,
+								revealSelected,
 							});
+							scrollOffset = built.scrollOffset;
+							maxScroll = built.maxScroll;
+							viewportHeight = built.viewportHeight;
+							revealSelected = false;
+							if (selected !== undefined && selected >= built.targets.length) {
+								selected = built.targets.length > 0 ? built.targets.length - 1 : undefined;
+							}
 							let lines = built.lines;
 							let shift = 0;
 							if (frames !== undefined) {
@@ -595,11 +756,15 @@ export function showPillBubble(
 							// In the overlay's own rows. Rows not drawn yet land above row 0,
 							// where no pointer can reach them, and every target keeps its
 							// index, so the keyboard's selection means the same row throughout.
-							targets = built.targets.map((target) => ({
-								...target,
-								startLine: target.startLine - shift,
-								endLine: target.endLine - shift,
-							}));
+							targets = built.targets.map((target) =>
+								target.startLine < 0
+									? target
+									: {
+											...target,
+											startLine: target.startLine - shift,
+											endLine: target.endLine - shift,
+										},
+							);
 							// The rows that will be on screen, not the ones the content would draw:
 							// during the unfold the overlay is shorter than its content.
 							if (overlay === instance) {
@@ -622,31 +787,57 @@ export function showPillBubble(
 								if (targets.length === 0) return;
 								const step = matchesKey(data, Key.down) ? 1 : -1;
 								const from = selected ?? (step > 0 ? -1 : 0);
-								select((from + step + targets.length) % targets.length);
+								select((from + step + targets.length) % targets.length, true);
+							} else if (matchesKey(data, Key.pageDown) || matchesKey(data, Key.pageUp)) {
+								if (maxScroll <= 0) return;
+								const page = Math.max(1, viewportHeight - 1);
+								const delta = matchesKey(data, Key.pageDown) ? page : -page;
+								const next = clamp(scrollOffset + delta, 0, maxScroll);
+								if (next !== scrollOffset) {
+									scrollOffset = next;
+									repaint();
+								}
 							}
 						},
 						/**
 						 * Overlays get mouse events with coordinates local to the overlay, so a
 						 * target is just a range of rows, and of columns for the title action.
 						 * Hovering selects, a press is claimed and the callback runs on the
-						 * click, the same split the footer uses.
+						 * click, the same split the footer uses. Wheel events scroll the body
+						 * when the bubble overflows its height cap.
 						 */
 						handleMouse(event: BubbleMouseEvent): BubbleMouseResult | undefined {
+							if (event.type === "wheel") {
+								if (maxScroll <= 0) return undefined;
+								const delta =
+									typeof event.wheelDelta === "number" && Number.isFinite(event.wheelDelta)
+										? Math.trunc(event.wheelDelta)
+										: 0;
+								if (delta !== 0) {
+									const next = clamp(scrollOffset + delta, 0, maxScroll);
+									if (next !== scrollOffset) {
+										scrollOffset = next;
+										repaint();
+									}
+								}
+								return { handled: true };
+							}
 							if (!Number.isFinite(event.x) || !Number.isFinite(event.y)) return undefined;
 							const index = targets.findIndex(
 								(entry) =>
+									entry.endLine >= 0 &&
 									event.y >= entry.startLine &&
 									event.y <= entry.endLine &&
 									event.x >= (entry.startColumn ?? 0) &&
 									event.x < (entry.endColumn ?? Number.POSITIVE_INFINITY),
 							);
 							if (index < 0) {
-								// A row keeps its highlight as the menu's position. The title action
-								// is a button: left lit, Enter would run it instead of closing.
+								// A row keeps its highlight as the menu's position. A title-edge
+								// button clears on leave so Enter will not fire it unexpectedly.
 								if (
 									event.type === "move" &&
 									selected !== undefined &&
-									targets[selected]?.keepOpen
+									targets[selected]?.clearOnLeave
 								) {
 									select(undefined);
 								}

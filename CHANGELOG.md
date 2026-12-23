@@ -10,6 +10,27 @@ notes, so write it for someone reading the releases page, not for someone readin
 the diff. A tag with no section here fails the release before anything reaches
 npm.
 
+## [0.16.0] - 2026-12-23
+
+Long conversations in the tree bubble can now be unfolded in place and scrolled.
+
+### Added
+
+- **Expand folded stretches in the tree bubble.** Clicking a `⋮ N turns` row (or
+  selecting it with ↑/↓ and pressing Enter) expands those hidden turns in place
+  without closing the bubble, so any earlier message can be opened in `/tree`
+  (#69).
+- **Scrollable bubbles.** When the tree bubble (or any pill bubble) is taller
+  than the terminal, it caps its height above the footer, draws a scrollbar
+  thumb on the right border with a visible range badge in the top edge, and
+  scrolls with the mouse wheel, ↑/↓, and PageUp/PageDown (#69).
+
+### Changed
+
+- Documented in README that the hand pointer over clickable pills relies on
+  OSC 22 (supported by Ghostty, kitty and foot; silently ignored by Windows
+  Terminal and other terminals without OSC 22).
+
 ## [0.15.0] - 2026-12-15
 
 The model pill shows its provider, and the context bubble says how often the
