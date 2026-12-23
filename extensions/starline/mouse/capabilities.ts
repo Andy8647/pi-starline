@@ -34,10 +34,7 @@ export type MouseCapability =
 	| "requestRender";
 
 export type MouseFeature =
-	| "selectionHint"
-	| "editorWheelScroll"
-	| "editorClickToCaret"
-	| "editorBufferCopy";
+	"selectionHint" | "editorWheelScroll" | "editorClickToCaret" | "editorBufferCopy";
 
 const CAPABILITIES: readonly MouseCapability[] = [
 	"handleViewportInput",
