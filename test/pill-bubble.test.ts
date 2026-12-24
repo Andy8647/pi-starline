@@ -798,4 +798,19 @@ describe("scrolling and keepOpen body targets", () => {
 		expect(done).not.toHaveBeenCalled();
 		expect(handle.isOpen()).toBe(true);
 	});
+
+	it("scrolls line-by-line with arrow keys when a tall bubble has no clickable targets", () => {
+		const { ctx, custom } = fakeContext();
+		const body = Array.from({ length: 12 }, (_, index) => `tool ${index + 1}`);
+		showPillBubble(ctx, { title: "MCP", body, maxHeight: 6 }, anchor());
+		const bubble = openBubble(custom, vi.fn());
+		const [, options] = custom.mock.calls.at(-1) ?? [];
+		const width = (options as { overlayOptions: { width: number } }).overlayOptions.width;
+
+		expect(bubble.render(width).map(strip)[1]).toContain("tool 1");
+		bubble.handleInput(DOWN);
+		expect(bubble.render(width).map(strip)[1]).toContain("tool 2");
+		bubble.handleInput(UP);
+		expect(bubble.render(width).map(strip)[1]).toContain("tool 1");
+	});
 });

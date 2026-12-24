@@ -784,8 +784,17 @@ export function showPillBubble(
 							} else if (matchesKey(data, Key.enter)) {
 								runSelected();
 							} else if (matchesKey(data, Key.down) || matchesKey(data, Key.up)) {
-								if (targets.length === 0) return;
 								const step = matchesKey(data, Key.down) ? 1 : -1;
+								if (targets.length === 0) {
+									if (maxScroll > 0) {
+										const next = clamp(scrollOffset + step, 0, maxScroll);
+										if (next !== scrollOffset) {
+											scrollOffset = next;
+											repaint();
+										}
+									}
+									return;
+								}
 								const from = selected ?? (step > 0 ? -1 : 0);
 								select((from + step + targets.length) % targets.length, true);
 							} else if (matchesKey(data, Key.pageDown) || matchesKey(data, Key.pageUp)) {

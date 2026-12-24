@@ -60,6 +60,15 @@ import { setActiveGitStatus } from "./git-live";
 import { LiveContextController } from "./live-context";
 import { forgetLiveSession, installLiveSessionCapture } from "./live-session";
 import { LiveTpsController } from "./live-tps";
+import {
+	clearLiveMcpCalls,
+	mcpFingerprint,
+	observeMcpToolCallStart,
+	resetMcpState,
+	setMcpApi,
+	watchPendingMcpNamespaces,
+} from "./mcp-pill";
+import type { McpPendingNamespace } from "./mcp-view";
 import { installMouse } from "./mouse";
 import { setActiveEditor } from "./mouse/editor-mouse";
 import { installPasteCollapse } from "./paste-collapse";
@@ -178,6 +187,7 @@ export default function (pi: ExtensionAPI) {
 	let prototypePatchesInstalled = false;
 	let stopSessionTimer: () => void = () => {};
 	let lastDurationLabel = "";
+	let lastMcpFingerprint = "";
 	let lastProjectCwd: string | undefined;
 	let disposePasteCollapse: (() => void) | undefined;
 	let disposeMouse: (() => void) | undefined;
@@ -199,6 +209,18 @@ export default function (pi: ExtensionAPI) {
 	setBalanceHost({
 		isEnabled: () =>
 			currentConfig.features.statusLine && currentConfig.pill.segments.includes("balance"),
+		requestRender: refresh,
+	});
+	// The MCP pill reads Pi's tool registry and pending namespaces, which live
+	// on the extension API rather than the context passed to pill actions.
+	setMcpApi({
+		allTools: () => pi.getAllTools(),
+		pendingNamespaces: () =>
+			(
+				pi as ExtensionAPI & {
+					getPendingNamespaces?: () => readonly McpPendingNamespace[];
+				}
+			).getPendingNamespaces?.() ?? [],
 		requestRender: refresh,
 	});
 	const liveContext = new LiveContextController(sessionLifecycle, refresh);
@@ -278,22 +300,33 @@ export default function (pi: ExtensionAPI) {
 	const startSessionTimer = () => {
 		stopSessionTimer();
 		lastDurationLabel = "";
+		lastMcpFingerprint = mcpFingerprint();
 		const timer = setInterval(() => {
-			if (!sessionLifecycle.isCurrent()) return;
+			if (!sessionLifecycle.isCurrent() || !currentConfig.features.statusLine) return;
 			const shown = currentConfig.pill.segments;
 			const wantsTime = shown.includes("time");
-			if (!(currentConfig.features.statusLine && (wantsTime || shown.includes("sessionDuration"))))
-				return;
-			if (wantsTime) {
-				refresh();
-				return;
+			const wantsDuration = shown.includes("sessionDuration");
+			const wantsMcp = shown.includes("mcp");
+			if (!(wantsTime || wantsDuration || wantsMcp)) return;
+			let shouldRefresh = wantsTime;
+			if (!shouldRefresh && wantsDuration) {
+				const label = state.sessionStartEpoch
+					? buildSessionDurationLabel(state.sessionStartEpoch)
+					: "";
+				if (label !== lastDurationLabel) {
+					lastDurationLabel = label;
+					shouldRefresh = true;
+				}
 			}
-			const label = state.sessionStartEpoch
-				? buildSessionDurationLabel(state.sessionStartEpoch)
-				: "";
-			if (label === lastDurationLabel) return;
-			lastDurationLabel = label;
-			refresh();
+			if (wantsMcp) {
+				watchPendingMcpNamespaces();
+				const nextMcp = mcpFingerprint();
+				if (nextMcp !== lastMcpFingerprint) {
+					lastMcpFingerprint = nextMcp;
+					shouldRefresh = true;
+				}
+			}
+			if (shouldRefresh) refresh();
 		}, 1000);
 		stopSessionTimer = () => {
 			clearInterval(timer);
@@ -728,6 +761,7 @@ export default function (pi: ExtensionAPI) {
 	pi.on("session_start", async (_event, ctx) => {
 		sessionLifecycle.start();
 		resetBalance();
+		resetMcpState();
 		resetTreeCache();
 		liveContext.clear();
 		liveTps.clear();
@@ -745,6 +779,18 @@ export default function (pi: ExtensionAPI) {
 		invalidateUsageTotalsCache();
 		lastProjectCwd = undefined;
 		installUi(ctx);
+		watchPendingMcpNamespaces();
+		// Built-in MCP starts connecting in its own `session_start` handler, which
+		// may run after Starline's; check again on the next tick so we attach to
+		// every pending namespace before its connection settles.
+		sessionLifecycle.defer(() => {
+			watchPendingMcpNamespaces();
+			const nextMcp = mcpFingerprint();
+			if (nextMcp !== lastMcpFingerprint) {
+				lastMcpFingerprint = nextMcp;
+				refresh();
+			}
+		});
 		scheduleEditorReconciliation(ctx);
 	});
 
@@ -804,6 +850,7 @@ export default function (pi: ExtensionAPI) {
 
 	pi.on("session_shutdown", async (_event, ctx) => {
 		resetBalance();
+		resetMcpState();
 		resetTreeCache();
 		liveContext.clear();
 		liveTps.clear();
@@ -828,10 +875,21 @@ export default function (pi: ExtensionAPI) {
 	});
 	pi.on("agent_end", (event, ctx) => {
 		liveContext.clear();
+		clearLiveMcpCalls();
+		watchPendingMcpNamespaces();
 		turnClock.end();
 		syncInteractiveAndProjectState(event, ctx);
 		// A turn spends money or quota; once a minute at most for the same account.
 		void refreshBalance(ctx);
+	});
+	// `/mcp` runs inside a custom UI prompt; repaint right after it closes so
+	// enabled, disabled or reconnecting servers reflect without waiting.
+	pi.on("ui_prompt_end", () => {
+		if (!sessionLifecycle.isCurrent() || !currentConfig.features.statusLine) return;
+		if (!currentConfig.pill.segments.includes("mcp")) return;
+		watchPendingMcpNamespaces();
+		lastMcpFingerprint = mcpFingerprint();
+		refresh();
 	});
 	pi.on("model_select", (event, ctx) => {
 		liveContext.clear();
@@ -874,6 +932,7 @@ export default function (pi: ExtensionAPI) {
 	});
 	pi.on("tool_execution_start", (event, ctx) => {
 		liveContext.clear();
+		observeMcpToolCallStart(event.toolCallId, event.toolName);
 		refreshFleetForTool(event);
 		syncInteractiveState(event, ctx);
 	});
@@ -893,6 +952,7 @@ export default function (pi: ExtensionAPI) {
 	});
 	pi.on("session_tree", (event, ctx) => {
 		liveContext.clear();
+		resetMcpState();
 		syncInteractiveAndProjectStateWithUsage(event, ctx);
 	});
 }

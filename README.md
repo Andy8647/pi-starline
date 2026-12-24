@@ -32,6 +32,7 @@ Starline makes Pi's fullscreen mode feel like a finished terminal app:
 - **Thinking:** pick a level from the ones the model supports.
 - **Queue:** an inbox icon and a count while messages wait; click to read them.
 - **Subagents:** with [pi-subagents](https://github.com/nicobailon/pi-subagents), a count of running subagents; click for agent, model, time and tokens, live.
+- **MCP:** a count of connected MCP servers (hidden when none are connected); click to see each server, its tool count, and how many times each tool has been called in this session (including calls made through `codemode`). With multiple servers, click a server row to fold or unfold its tools. `/starline mcp` opens the same bubble from the keyboard.
 - **Context:** click for the window split into what fills it — system prompt, tool schemas, MCP tools, memory, skills and the conversation — as a grid with a legend, plus the session's token totals and how many times it was compacted. The icon in its top edge copies the path of the session's JSONL file.
 - **Tree:** the branch you are on, and how many others exist; click it for the session drawn as a tree of your messages, where clicking `⋮ N turns` expands folded stretches, tall trees scroll with the mouse wheel or arrow keys, and clicking a turn opens it in `/tree`. `/starline tree` does the same from the keyboard.
 - **Throughput:** the last reply's tokens per second; click for a scatter of every reply's rate against how full the context was, coloured by how fast it ran.

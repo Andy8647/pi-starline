@@ -10,6 +10,27 @@ notes, so write it for someone reading the releases page, not for someone readin
 the diff. A tag with no section here fails the release before anything reaches
 npm.
 
+## [0.16.1] - 2026-12-24
+
+A new `mcp` pill shows connected MCP servers, their tool counts, and how many
+times each tool has been called in this session.
+
+### Added
+
+- **An `mcp` pill and inspector bubble.** When MCP servers are connected in the
+  session, the bar shows the connected server count (hidden when none are
+  connected). Clicking the pill (or running `/starline mcp`) opens a bubble
+  showing the total connected servers, tools and calls, each server with its
+  tool count, and every tool with its per-session call count. Both direct tool
+  calls and nested calls made through `codemode` are counted, along with live
+  in-flight calls during a turn. Called tools sort to the top of each server,
+  and when multiple servers are connected, clicking a server row folds or
+  unfolds its tool list in place. Configurable via `icons.mcp` (default
+  `\uf1e6`, `mcp` in ASCII mode) and `colors.mcp` (default `bold green`).
+- **Arrow-key scrolling for read-only tall bubbles.** When a bubble overflows
+  the terminal height and has no clickable target rows, `↑`/`↓` now scroll
+  line-by-line alongside PageUp/PageDown and the mouse wheel.
+
 ## [0.16.0] - 2026-12-23
 
 Long conversations in the tree bubble can now be unfolded in place and scrolled.
