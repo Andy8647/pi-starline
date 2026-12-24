@@ -226,6 +226,8 @@ export type PolishedTuiConfig = {
 		queue: ColorSpec;
 		/** The running-subagents pill, which only exists while pi-subagents runs something. */
 		subagents: ColorSpec;
+		/** The connected MCP servers pill. */
+		mcp: ColorSpec;
 		cwd: ColorSpec;
 		sessionName: ColorSpec;
 		/** The session-tree pill: on screen once the session has a message. */
@@ -303,6 +305,7 @@ export const defaultConfig: PolishedTuiConfig = {
 		model: "bold blue",
 		queue: "bold yellow",
 		subagents: "bold green",
+		mcp: "bold green",
 		cwd: "bold cyan",
 		sessionName: "bold green",
 		tree: "bold magenta",
@@ -552,6 +555,7 @@ function normalizeColors(record: Record<string, unknown>): Partial<PolishedTuiCo
 		thinking: colorValue(record, "thinking"),
 		queue: colorValue(record, "queue"),
 		subagents: colorValue(record, "subagents"),
+		mcp: colorValue(record, "mcp"),
 		cwd: colorValue(record, "cwd") ?? colorValue(record, "cwdText"),
 		sessionName: colorValue(record, "sessionName"),
 		tree: colorValue(record, "tree"),

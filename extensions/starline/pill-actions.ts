@@ -30,6 +30,7 @@ import {
 	readThinkingLevels,
 	setThinkingLevel,
 } from "./live-session";
+import { showMcpBubble } from "./mcp-pill";
 import { activeEditor } from "./mouse/editor-mouse";
 import { type PackageSummary, packageBubbleContent, readPackageSummary } from "./package-summary";
 import { OVERFLOW_PILL_KEY } from "./pill";
@@ -728,6 +729,9 @@ export const PILL_ACTIONS: Readonly<Partial<Record<string, PillAction>>> = {
 	previousPrompt: jumpToPreviousPrompt,
 	queue: showQueuedMessages,
 	subagents: showSubagents,
+	mcp: ({ ctx, pill }) => {
+		showMcpBubble(ctx, pill);
+	},
 	thinking: showThinkingLevel,
 	tps: showTps,
 	balance: ({ ctx, pill }) => {

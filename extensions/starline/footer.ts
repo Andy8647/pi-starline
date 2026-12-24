@@ -29,6 +29,7 @@ import {
 import { renderGitSegments } from "./git-segments";
 import { resolveModelIcon, resolveRuntimeSymbol } from "./icons";
 import type { LiveContextOverride } from "./live-context";
+import { mcpPillLabel } from "./mcp-pill";
 import { requestPointerShape } from "./mouse/pointer-shape";
 import { collectPillInputs, type PillSpan, renderPillBar } from "./pill";
 import { pillActionFor, queuedSegmentText, runPillAction } from "./pill-actions";
@@ -446,6 +447,13 @@ export function installFooter(
 									subagentsSegmentText(config.segmentOptions.subagents.format),
 								),
 							);
+						case "mcp":
+							return renderStyleForSource(
+								theme,
+								colorSource,
+								config.colors.mcp,
+								mcpPillLabel(config.icons.mcp),
+							);
 						case "cwd":
 							return cwdLabel;
 						case "session_name":
@@ -570,6 +578,8 @@ export function installFooter(
 							return config.colors.queue;
 						case "subagents":
 							return config.colors.subagents;
+						case "mcp":
+							return config.colors.mcp;
 						case "cwd":
 							return config.colors.cwd;
 						case "sessionName":
