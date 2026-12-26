@@ -51,16 +51,18 @@ export function isOutsideBubble(
 	if (terminalRows === undefined || !Number.isFinite(terminalRows)) return false;
 	if (!isPointerPress(event)) return false;
 
-	// The overlay is anchored to the bottom with a one-row gap for the footer, so
+	// The overlay is anchored to the bottom with `bottomOffset` rows below it, so
 	// its last row is that many rows above the screen's last one.
+	const footerRows = Math.max(1, Math.floor(geometry.footerRows ?? FOOTER_LAST_ROW));
 	const bottomRow = terminalRows - FOOTER_LAST_ROW - geometry.bottomOffset;
 	const topRow = bottomRow - geometry.height + 1;
 	const left = geometry.leftColumn;
 	const right = left + geometry.width;
 
-	// The bar itself: its pills toggle and replace their own bubbles, and the rest
-	// of the row is the footer's to dismiss from (see `handleMouse` there).
-	if (event.y === terminalRows - FOOTER_LAST_ROW) return false;
+	// The bar itself (one or more wrapped rows): its pills toggle and replace their
+	// own bubbles, and the rest of those rows is the footer's to dismiss from (see
+	// `handleMouse` there).
+	if (event.y >= terminalRows - footerRows) return false;
 
 	return event.y < topRow || event.y > bottomRow || event.x < left || event.x >= right;
 }

@@ -104,6 +104,26 @@ describe("pillBubblePlacement", () => {
 		const wide = anchor({ startColumn: 10, endColumn: 50 });
 		expect(pillBubbleWidth({ body: ["hi"] }, 80, wide)).toBe(48);
 	});
+
+	it("anchors directly above the clicked row of a multi-row footer", () => {
+		const topRow = pillBubblePlacement(
+			anchor({ startColumn: 10, endColumn: 18, row: 0, footerRows: 2 }),
+			30,
+			80,
+		);
+		expect(topRow.options.offsetY).toBe(-2);
+		expect(topRow.footerRows).toBe(2);
+		expect(topRow.tab).toEqual({ start: 3, end: 11 });
+
+		const bottomRow = pillBubblePlacement(
+			anchor({ startColumn: 10, endColumn: 18, row: 1, footerRows: 2 }),
+			30,
+			80,
+		);
+		expect(bottomRow.options.offsetY).toBe(-1);
+		expect(bottomRow.footerRows).toBe(2);
+		expect(bottomRow.tab).toEqual({ start: 3, end: 11 });
+	});
 });
 
 describe("renderPillBubble", () => {
@@ -812,5 +832,21 @@ describe("scrolling and keepOpen body targets", () => {
 		expect(bubble.render(width).map(strip)[1]).toContain("tool 2");
 		bubble.handleInput(UP);
 		expect(bubble.render(width).map(strip)[1]).toContain("tool 1");
+	});
+
+	it("caps bubble height using the multi-row bottomOffset so the top breathing row survives", () => {
+		const { ctx, custom } = fakeContext();
+		const body = Array.from({ length: 30 }, (_, index) => `line ${index + 1}`);
+		showPillBubble(ctx, { title: "Tall", body }, anchor({ row: 0, footerRows: 3 }));
+		const [factory, options] = custom.mock.calls.at(-1) ?? [];
+		const width = (options as { overlayOptions: { width: number } }).overlayOptions.width;
+		const bubble = (factory as (...args: unknown[]) => BubbleComponent)(
+			{ requestRender: vi.fn(), terminal: { rows: 12 } },
+			{},
+			{},
+			vi.fn(),
+		);
+		// 12 terminal rows - 3 bottomOffset - 1 breathing row = 8 rows tall.
+		expect(bubble.render(width)).toHaveLength(8);
 	});
 });

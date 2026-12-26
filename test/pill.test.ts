@@ -5,8 +5,11 @@ import {
 	backgroundSgrToRgb,
 	collectPillInputs,
 	contrastTextSgr,
+	MAX_PILL_WRAP_ROWS,
 	type PillInput,
+	type PillSpan,
 	renderPillBar,
+	renderPillRows,
 } from "../extensions/starline/pill";
 import {
 	DEFAULT_PILL_CONFIG,
@@ -96,11 +99,14 @@ describe("normalizePillConfig", () => {
 		expect(normalizePillConfig({ segments: ["extensionStatus:"] }).segments).toEqual([]);
 	});
 
-	it("validates separator, caps and bold", () => {
+	it("validates separator, caps, overflow and bold", () => {
 		expect(normalizePillConfig({ separator: "powerline-thin" }).separator).toBe("powerline-thin");
 		expect(normalizePillConfig({ separator: "swirl" }).separator).toBe("powerline");
 		expect(normalizePillConfig({ caps: "right" }).caps).toBe("right");
 		expect(normalizePillConfig({ caps: "sharp" }).caps).toBe("round");
+		expect(normalizePillConfig({ overflow: "wrap" }).overflow).toBe("wrap");
+		expect(normalizePillConfig({ overflow: "collapse" }).overflow).toBe("collapse");
+		expect(normalizePillConfig({ overflow: "marquee" }).overflow).toBe("collapse");
 		expect(normalizePillConfig({ bold: false }).bold).toBe(false);
 		expect(normalizePillConfig({ bold: "yes" }).bold).toBe(true);
 	});
@@ -582,5 +588,128 @@ describe("when a wide pill does not fit", () => {
 		const { line } = render([painted, ...tail], 60);
 
 		expect(line).toContain("z".repeat(40));
+	});
+});
+
+describe("renderPillRows with overflow wrap", () => {
+	const inputs: PillInput[] = [
+		{ key: "model", text: "deepseek", spec: "syntaxKeyword" },
+		{ key: "cwd", text: "starline", spec: "success" },
+		{ key: "git", text: "main", spec: "syntaxKeyword" },
+		{ key: "context", text: "3.9%", spec: "success" },
+		{ key: "tps", text: "188 t/s", spec: "syntaxKeyword" },
+		{ key: "cost", text: "$0.42", spec: "success" },
+	];
+
+	function renderWrapped(
+		pills: PillInput[],
+		width: number,
+		overrides: Partial<PillConfig> = {},
+		ascii = false,
+	) {
+		const spans: PillSpan[] = [];
+		const dropped: { key: string; text: string }[] = [];
+		const rows = renderPillRows(
+			pills,
+			theme,
+			"theme",
+			{ ...config, overflow: "wrap", ...overrides },
+			width,
+			{
+				ascii,
+				onSpan: (span) => spans.push(span),
+				onOverflow: (items) => dropped.push(...items),
+			},
+		);
+		return {
+			rows,
+			plain: rows.map((line) => stripVTControlCharacters(line)),
+			spans,
+			dropped,
+		};
+	}
+
+	it("stays on one row and matches collapse byte-for-byte when everything fits", () => {
+		const wrapped = renderWrapped(inputs, 120);
+		const collapsed = renderPillBar(inputs, theme, "theme", config, 120);
+		expect(wrapped.rows).toEqual([collapsed]);
+		expect(wrapped.dropped).toEqual([]);
+		expect(wrapped.spans.every((span) => span.row === 0)).toBe(true);
+	});
+
+	it("wraps overflowing pills onto additional rows with caps on every row and accurate row spans", () => {
+		const { plain, spans, dropped } = renderWrapped(inputs, 32);
+		expect(plain.length).toBe(2);
+		expect(dropped).toEqual([]);
+		for (const line of plain) {
+			expect(line.length).toBeLessThanOrEqual(32);
+			expect(line.startsWith("")).toBe(true);
+			expect(line.endsWith("")).toBe(true);
+		}
+		expect(plain.join(" ")).toContain("deepseek");
+		expect(plain.join(" ")).toContain("188 t/s");
+		expect(plain.join(" ")).toContain("$0.42");
+		expect(spans.map((span) => span.key)).toEqual([
+			"model",
+			"cwd",
+			"git",
+			"context",
+			"tps",
+			"cost",
+		]);
+		expect(spans.some((span) => span.row === 0)).toBe(true);
+		expect(spans.some((span) => span.row === 1)).toBe(true);
+	});
+
+	it("caps wrapped bars at MAX_PILL_WRAP_ROWS and folds the remainder into +N on the last row", () => {
+		const many: PillInput[] = Array.from({ length: 12 }, (_, index) => ({
+			key: `p${index}`,
+			text: `pill-${index}`,
+			spec: "syntaxKeyword",
+		}));
+		const { plain, spans, dropped } = renderWrapped(many, 24, {
+			caps: "none",
+			separator: "none",
+		});
+		expect(plain).toHaveLength(MAX_PILL_WRAP_ROWS);
+		for (const line of plain) expect(line.length).toBeLessThanOrEqual(24);
+		expect(dropped.length).toBeGreaterThan(0);
+		expect(spans.at(-1)?.key).toBe("overflow");
+		expect(spans.at(-1)?.row).toBe(MAX_PILL_WRAP_ROWS - 1);
+		expect(plain.at(-1)).toContain(`+${dropped.length}`);
+	});
+
+	it("compresses a single pill wider than the terminal while keeping its protected tail", () => {
+		const branch = "feature/ABC-1234-very-long-branch-name [+2] REBASING";
+		const pills: PillInput[] = [
+			{ key: "git", text: branch, spec: "syntaxKeyword", keepTailColumns: 13 },
+			{ key: "tps", text: "188 t/s", spec: "success" },
+		];
+		const { plain, spans, dropped } = renderWrapped(pills, 42, {
+			caps: "none",
+			separator: "none",
+		});
+		expect(plain).toHaveLength(2);
+		expect(dropped).toEqual([]);
+		expect(plain[0]?.length).toBeLessThanOrEqual(42);
+		expect(plain[0]).toContain("…");
+		expect(plain[0]).toContain("[+2] REBASING");
+		expect(plain[1]).toContain("188 t/s");
+		expect(spans.map((span) => ({ key: span.key, row: span.row }))).toEqual([
+			{ key: "git", row: 0 },
+			{ key: "tps", row: 1 },
+		]);
+	});
+
+	it("handles tiny widths safely without empty rows or out-of-bounds spans", () => {
+		for (const width of [1, 2, 3, 5, 8]) {
+			const { plain, spans } = renderWrapped(inputs, width);
+			expect(plain.length).toBeLessThanOrEqual(MAX_PILL_WRAP_ROWS);
+			for (const line of plain) expect(line.length).toBeLessThanOrEqual(width);
+			for (const span of spans) {
+				expect(span.startColumn).toBeLessThan(span.endColumn);
+				expect(span.endColumn).toBeLessThanOrEqual(plain[span.row]?.length ?? 0);
+			}
+		}
 	});
 });

@@ -138,6 +138,23 @@ describe("isOutsideBubble", () => {
 		expect(isOutsideBubble(pressAt(0, 5), undefined, ROWS)).toBe(false);
 		expect(isOutsideBubble(pressAt(0, 5), geometry, undefined)).toBe(false);
 	});
+
+	it("exempts every row of a wrapped multi-row footer and resolves bottomOffset against the terminal", () => {
+		const twoRowTopBubble: PillBubbleGeometry = {
+			leftColumn: 10,
+			width: 30,
+			height: 5,
+			bottomOffset: 2,
+			footerRows: 2,
+		};
+		// Rows 22 and 23 belong to the 2-row footer; bubble covers rows 17..21.
+		expect(isOutsideBubble(pressAt(0, ROWS - 1), twoRowTopBubble, ROWS)).toBe(false);
+		expect(isOutsideBubble(pressAt(0, ROWS - 2), twoRowTopBubble, ROWS)).toBe(false);
+		expect(isOutsideBubble(pressAt(15, 17), twoRowTopBubble, ROWS)).toBe(false);
+		expect(isOutsideBubble(pressAt(15, 21), twoRowTopBubble, ROWS)).toBe(false);
+		expect(isOutsideBubble(pressAt(15, 16), twoRowTopBubble, ROWS)).toBe(true);
+		expect(isOutsideBubble(pressAt(5, 19), twoRowTopBubble, ROWS)).toBe(true);
+	});
 });
 
 describe("a click outside the open bubble", () => {

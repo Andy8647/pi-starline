@@ -31,12 +31,14 @@ import {
 	normalizePillConfig,
 	PILL_SEGMENT_VARIABLES,
 	type PillConfig,
+	type PillOverflowMode,
 } from "./pill-config";
 import { isSupportedColorSpec } from "./style";
 
 export type ColorSpec = string;
 export type ColorSource = "theme" | "terminal";
 export type { IconMode } from "./icons";
+export type { PillOverflowMode } from "./pill-config";
 
 export type ContextStyle = "text" | "gauge" | "text+gauge";
 /** How much the context segment spells out. Orthogonal to ContextStyle. */
@@ -1192,6 +1194,16 @@ export function savePillSegmentsPatch(
 	return mutateConfig(path, (record) => {
 		const existing = isRecord(record.pill) ? { ...(record.pill as Record<string, unknown>) } : {};
 		record.pill = { ...existing, segments: [...segments] };
+	});
+}
+
+export function savePillOverflowPatch(
+	overflow: PillOverflowMode,
+	path = configPath,
+): PolishedTuiConfig {
+	return mutateConfig(path, (record) => {
+		const existing = isRecord(record.pill) ? { ...(record.pill as Record<string, unknown>) } : {};
+		record.pill = { ...existing, overflow };
 	});
 }
 

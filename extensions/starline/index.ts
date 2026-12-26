@@ -22,6 +22,7 @@ import {
 	loadConfig,
 	type MouseConfig,
 	type PathDisplayConfig,
+	type PillOverflowMode,
 	type PolishedTuiConfig,
 	saveColorSourcesPatch,
 	saveContextStylePatch,
@@ -31,6 +32,7 @@ import {
 	saveIconsModePatch,
 	saveMousePatch,
 	savePathDisplayPatch,
+	savePillOverflowPatch,
 	savePillSegmentsPatch,
 	saveUiFeaturesPatch,
 	type UiFeaturesConfig,
@@ -824,6 +826,9 @@ export default function (pi: ExtensionAPI) {
 		},
 		setPillSegments(segments: readonly string[]) {
 			currentConfig = savePillSegmentsPatch(segments);
+		},
+		setPillOverflow(overflow: PillOverflowMode) {
+			currentConfig = savePillOverflowPatch(overflow);
 		},
 		getActiveExtensionStatuses() {
 			return getActiveExtensionStatuses();

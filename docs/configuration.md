@@ -294,6 +294,7 @@ The footer is a bar of coloured pills joined by seamless powerline arrows. `pill
 | `separator`       | `powerline` (default), `powerline-thin`, `none`                                                                                                                         | Glyph between pills                                                                                                                    |
 | `bold`            | `true` (default), `false`                                                                                                                                               | Bold segment text                                                                                                                      |
 | `caps`            | `round` (default), `right`, `none`                                                                                                                                      | How the bar's ends are closed                                                                                                          |
+| `overflow`        | `collapse` (default), `wrap`                                                                                                                                            | What happens when pills exceed the terminal width: compress and fold extras into `+N`, or wrap onto up to three rows                   |
 | `bubbleAnimation` | `true` (default), `false`                                                                                                                                               | Unfold a clicked pill's bubble upward from the pill (60 ms) instead of showing it at once. Applies from the next session or `/reload`. |
 
 Order and visibility of the bar live in `pill.segments`. The **Pills** tab in
@@ -317,15 +318,23 @@ Notes:
 - `extensionStatus` is not one segment but however many other extensions have registered (balance, automode, mcp, …). Listing it expands to all of them; `extensionStatus:<key>` places one specific status, and it is not repeated by a later `extensionStatus`.
 - A status configured with `colorMode: "themed"` (the default) recolours the extension's status segment to match the rest of the bar. `colorMode: "original"` keeps the colours its own extension chose, on a neutral background.
 - Unknown segment names are dropped rather than drawn as empty pills.
-- **A bar that does not fit compresses the wide pills first.** A pill wider than
-  its share is shortened in the middle (`feature/…-add-a-thing`) and the pills
-  behind it stay on the bar; the branch pill keeps its dirty counts and operation
-  whatever it loses. Only when every pill is down to its minimum (24 columns, or
-  its own width) does the bar drop whole pills from the right and put a `+N`
-  counter in their place. That still makes `pill.segments` its own priority list —
-  the leftmost pill survives longest — so put what you want kept on the left.
-  Clicking the counter opens a bubble listing what is not on screen, with the text
-  each of those pills would have shown.
+- **A bar that does not fit compresses the wide pills first.** Under the default
+  `pill.overflow: "collapse"`, a pill wider than its share is shortened in the
+  middle (`feature/…-add-a-thing`) and the pills behind it stay on the bar; the
+  branch pill keeps its dirty counts and operation whatever it loses. Only when
+  every pill is down to its minimum (24 columns, or its own width) does the bar
+  drop whole pills from the right and put a `+N` counter in their place. That
+  still makes `pill.segments` its own priority list — the leftmost pill survives
+  longest — so put what you want kept on the left. Clicking the counter opens a
+  bubble listing what is not on screen, with the text each of those pills would
+  have shown.
+- **Wrapping on narrow terminals (`pill.overflow: "wrap"`).** When set to
+  `"wrap"` (also available under the **Layout** tab in `/starline`), pills that
+  do not fit on one row break onto additional rows, up to three rows tall. Any
+  single pill wider than the terminal is still middle-truncated on its own row,
+  and if pills still overflow past the third row the last row falls back to the
+  same compression and `+N` counter. Clickable pills work on every row, with
+  each pill's bubble anchored directly above the row that pill sits on.
 - Where two neighbouring pills resolve to the same background, the solid arrow would be invisible (it is the left colour drawn on the right colour), so a thin divider is drawn in the text colour instead. Several segments share a default colour, so this comes up more often than it sounds.
 - In `icons.mode: "ascii"` the arrows and caps disappear; the background transitions still separate the segments.
 
