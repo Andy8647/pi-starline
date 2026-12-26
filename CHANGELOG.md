@@ -10,6 +10,30 @@ notes, so write it for someone reading the releases page, not for someone readin
 the diff. A tag with no section here fails the release before anything reaches
 npm.
 
+## [0.16.2] - 2026-12-26
+
+Accurate tool-schema accounting for `prepareLoadout` hooks, and an opt-in
+wrapping mode for narrow terminals.
+
+### Added
+
+- **Wrapping mode for narrow terminals (`pill.overflow: "wrap"`).** The pill
+  footer still defaults to `"collapse"` (compress wide pills, then fold extras
+  into `+N`), and now offers `"wrap"` (also toggleable in `/starline` under the
+  **Layout** tab) to break pills across up to three rows before falling back to
+  `+N` on the last row. Clicks, hover pointers, outside-click dismissal, and
+  bubble anchoring work on every wrapped row, with each pill's bubble anchored
+  directly above the row it sits on (#74).
+
+### Fixed
+
+- **Context breakdown accounting for `prepareLoadout`.** Tool schemas hidden
+  from model requests by `prepareLoadout().hiddenDeclarations` (such as routed
+  tool extensions and `codemode` `"only"` mode) are now excluded via Pi's
+  `getSystemPromptOptions().hiddenTools`, and dynamically rewritten tool
+  descriptions from `prepareLoadout().descriptions` are read from the live
+  agent's resolved tools while preserving MCP classification (#73).
+
 ## [0.16.1] - 2026-12-24
 
 A new `mcp` pill shows connected MCP servers, their tool counts, and how many
