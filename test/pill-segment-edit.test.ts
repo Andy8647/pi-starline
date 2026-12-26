@@ -76,6 +76,7 @@ function settingsHarness(
 ) {
 	let config = initial;
 	let picked: string[] | undefined;
+	let overflow: PolishedTuiConfig["pill"]["overflow"] | undefined;
 	const notifications: string[] = [];
 	let command: { handler: (args: string, ctx: unknown) => Promise<void> } | undefined;
 
@@ -97,6 +98,10 @@ function settingsHarness(
 			setPillSegments(next) {
 				picked = [...next];
 				config = { ...config, pill: { ...config.pill, segments: [...next] } };
+			},
+			setPillOverflow(next) {
+				overflow = next;
+				config = { ...config, pill: { ...config.pill, overflow: next } };
 			},
 			getActiveExtensionStatuses: () => statuses,
 			setExtensionStatusPlacement() {},
@@ -135,7 +140,7 @@ function settingsHarness(
 		return component as NonNullable<typeof component>;
 	};
 
-	return { open, picked: () => picked, notifications };
+	return { open, picked: () => picked, overflow: () => overflow, notifications };
 }
 
 describe("/starline Pills tab", () => {
@@ -244,5 +249,22 @@ describe("/starline Pills tab", () => {
 		expect(picked[0]).toBe(segments[0]);
 		expect(picked[1]).toBe("extensionStatus:alpha");
 		expect(harness.notifications).toContain("alpha: position 2");
+	});
+});
+
+describe("/starline Layout tab pill overflow", () => {
+	it("cycles pill.overflow between collapse and wrap", async () => {
+		const harness = settingsHarness();
+		// Layout is the 3rd section (index 2 -> 2 tabs from Coloring).
+		const component = await harness.open(2);
+		expect(component.render(120).join("\n")).toMatch(/Pill overflow\s+collapse/);
+
+		// Move down to Pill overflow (6th item, index 5) and press Space.
+		for (let index = 0; index < 5; index += 1) component.handleInput("\x1b[B");
+		component.handleInput(" ");
+
+		expect(harness.overflow()).toBe("wrap");
+		expect(harness.notifications).toContain("Pill overflow: wrap");
+		expect(component.render(120).join("\n")).toMatch(/Pill overflow\s+wrap/);
 	});
 });

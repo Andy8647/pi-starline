@@ -5,6 +5,7 @@ import {
 	forgetLiveSession,
 	installLiveSessionCapture,
 	readPendingMessages,
+	readResolvedAgentTools,
 	readThinkingLevels,
 	setThinkingLevel,
 } from "../extensions/starline/live-session";
@@ -109,7 +110,47 @@ describe("live session capture", () => {
 		prototype.prompt = undefined;
 		expect(() => installLiveSessionCapture()).not.toThrow();
 		expect(readPendingMessages()).toBeUndefined();
+		expect(readResolvedAgentTools()).toBeUndefined();
 		expect(cycleThinkingLevel()).toBeUndefined();
+	});
+
+	it("reads resolved agent tools carrying prepareLoadout descriptions and ignores malformed entries", async () => {
+		stubPrompt();
+		const dispose = installLiveSessionCapture();
+		try {
+			const session = {
+				agent: {
+					state: {
+						tools: [
+							{
+								name: "bash",
+								description: "Run shell\n\nCodemode: ...",
+								parameters: { type: "object" },
+							},
+							{ name: "empty", description: "" },
+							{ name: "" },
+							null,
+							42,
+						],
+					},
+				},
+			};
+			await (prototype.prompt as PromptCall).call(session, "hi");
+
+			expect(readResolvedAgentTools()).toEqual([
+				{
+					name: "bash",
+					description: "Run shell\n\nCodemode: ...",
+					parameters: { type: "object" },
+				},
+				{ name: "empty", description: "" },
+			]);
+
+			await (prototype.prompt as PromptCall).call({ agent: { state: {} } }, "hi");
+			expect(readResolvedAgentTools()).toBeUndefined();
+		} finally {
+			dispose();
+		}
 	});
 });
 

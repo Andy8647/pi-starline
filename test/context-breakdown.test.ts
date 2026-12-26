@@ -1,5 +1,6 @@
+import { AgentSession } from "@earendil-works/pi-coding-agent";
 import { visibleWidth } from "@earendil-works/pi-tui";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
 	type ContextProbe,
 	collectContextBreakdown,
@@ -7,7 +8,14 @@ import {
 	contextBreakdownNote,
 	contextBubbleContent,
 	probeFor,
+	setContextApi,
 } from "../extensions/starline/context-breakdown";
+import { forgetLiveSession, installLiveSessionCapture } from "../extensions/starline/live-session";
+
+afterEach(() => {
+	setContextApi(undefined);
+	forgetLiveSession();
+});
 
 /** A probe with nothing to report; each test replaces the reads it cares about. */
 function probe(overrides: Partial<ContextProbe> = {}): ContextProbe {
@@ -127,6 +135,139 @@ describe("context breakdown", () => {
 			probe({ allTools: () => tools.slice(0, 1), activeTools: () => ["read"] }),
 		);
 		expect(tokens(breakdown, "tools")).toBe(tokens(onlyRead, "tools"));
+	});
+
+	it("excludes active tools hidden by prepareLoadout().hiddenDeclarations", () => {
+		const tools = [
+			{ name: "goal", description: "Route goal operations", exposure: "direct" },
+			{
+				name: "create_goal",
+				description: "Create a goal with a long schema ".repeat(20),
+				exposure: "direct",
+			},
+			{
+				name: "mcp__docs__search",
+				description: "Search MCP docs ".repeat(20),
+				exposure: "direct",
+				namespace: { name: "mcp__docs" },
+			},
+		];
+		const filtered = collectContextBreakdown(
+			probe({
+				allTools: () => tools,
+				activeTools: () => tools.map((tool) => tool.name),
+				hiddenTools: () => ["create_goal", "mcp__docs__search"],
+			}),
+		);
+		const onlyGoal = collectContextBreakdown(
+			probe({
+				allTools: () => tools.slice(0, 1),
+				activeTools: () => ["goal"],
+			}),
+		);
+		expect(tokens(filtered, "tools")).toBe(tokens(onlyGoal, "tools"));
+		expect(tokens(filtered, "mcp")).toBe(0);
+	});
+
+	it("uses resolved descriptions from prepareLoadout while preserving MCP classification", () => {
+		const extra = "Codemode: tools.search(args) resolves to structured results. ".repeat(12);
+		const baseTools = [
+			{ name: "read", description: "Read a file", parameters: { type: "object" } },
+			{
+				name: "mcp__docs__search",
+				description: "Search docs",
+				parameters: { type: "object" },
+				namespace: { name: "mcp__docs" },
+			},
+		];
+		const base = collectContextBreakdown(
+			probe({
+				allTools: () => baseTools,
+				activeTools: () => baseTools.map((tool) => tool.name),
+			}),
+		);
+		const updated = collectContextBreakdown(
+			probe({
+				allTools: () => baseTools,
+				activeTools: () => baseTools.map((tool) => tool.name),
+				resolvedTools: () => [
+					{ name: "read", description: `Read a file\n\n${extra}`, parameters: { type: "object" } },
+					{
+						name: "mcp__docs__search",
+						description: `Search docs\n\n${extra}`,
+						parameters: { type: "object" },
+					},
+				],
+			}),
+		);
+		expect(tokens(updated, "tools")).toBeGreaterThan(tokens(base, "tools"));
+		expect(tokens(updated, "mcp")).toBeGreaterThan(tokens(base, "mcp"));
+	});
+
+	it("reads hiddenTools from getSystemPromptOptions and resolved descriptions from the live session", () => {
+		const tools = [
+			{ name: "goal", description: "Router", parameters: { type: "object" }, exposure: "direct" },
+			{
+				name: "create_goal",
+				description: "Hidden routed tool ".repeat(25),
+				parameters: { type: "object" },
+				exposure: "direct",
+			},
+		];
+		setContextApi({
+			allTools: () => tools,
+			activeTools: () => ["goal", "create_goal"],
+			reserveTokens: () => undefined,
+		});
+
+		const prototype = AgentSession.prototype as unknown as { getContextUsage: unknown };
+		const original = prototype.getContextUsage;
+		prototype.getContextUsage = vi.fn(() => undefined);
+		const dispose = installLiveSessionCapture();
+		try {
+			const session = {
+				agent: {
+					state: {
+						tools: [
+							{
+								name: "goal",
+								description: `Router\n\n${"Codemode note ".repeat(20)}`,
+								parameters: { type: "object" },
+							},
+							{
+								name: "create_goal",
+								description: "Hidden routed tool ".repeat(25),
+								parameters: { type: "object" },
+							},
+						],
+					},
+				},
+			};
+			// Calling getContextUsage through the probe captures `session` before reading tools.
+			const breakdown = collectContextBreakdown(
+				probeFor({
+					getContextUsage: () =>
+						(prototype.getContextUsage as (this: unknown) => undefined).call(session),
+					getSystemPromptOptions: () => ({ hiddenTools: ["create_goal"] }),
+				}),
+			);
+			const expected = collectContextBreakdown(
+				probe({
+					allTools: () => [
+						{
+							name: "goal",
+							description: `Router\n\n${"Codemode note ".repeat(20)}`,
+							parameters: { type: "object" },
+						},
+					],
+					activeTools: () => ["goal"],
+				}),
+			);
+			expect(tokens(breakdown, "tools")).toBe(tokens(expected, "tools"));
+		} finally {
+			dispose();
+			prototype.getContextUsage = original;
+		}
 	});
 
 	it("gives the conversation whatever the measured total does not explain", () => {

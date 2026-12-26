@@ -24,12 +24,20 @@ export type PendingMessages = {
 	followUp: readonly string[];
 };
 
+/** Executable tool snapshot on the live agent, carrying `prepareLoadout` descriptions. */
+export type ResolvedAgentTool = {
+	name: string;
+	description?: string;
+	parameters?: unknown;
+};
+
 type QueuedMessageSource = {
 	getSteeringMessages?: () => unknown;
 	getFollowUpMessages?: () => unknown;
 	getAvailableThinkingLevels?: () => unknown;
 	setThinkingLevel?: (level: string) => unknown;
 	readonly thinkingLevel?: string;
+	readonly agent?: { state?: { tools?: unknown } };
 };
 
 let liveSession: QueuedMessageSource | undefined;
@@ -94,6 +102,34 @@ export function readPendingMessages(): PendingMessages | undefined {
 			steering: steering.filter((message): message is string => typeof message === "string"),
 			followUp: followUp.filter((message): message is string => typeof message === "string"),
 		};
+	} catch {
+		return undefined;
+	}
+}
+
+/**
+ * The agent's resolved active tools, whose descriptions already include any
+ * replacements from `prepareLoadout` hooks (such as codemode's call annotations).
+ * Undefined when no live session has been captured or the build exposes no tools.
+ */
+export function readResolvedAgentTools(): readonly ResolvedAgentTool[] | undefined {
+	const session = liveSession;
+	if (!session) return undefined;
+	try {
+		const raw = session.agent?.state?.tools;
+		if (!Array.isArray(raw)) return undefined;
+		const tools: ResolvedAgentTool[] = [];
+		for (const candidate of raw) {
+			if (!candidate || typeof candidate !== "object") continue;
+			const record = candidate as { name?: unknown; description?: unknown; parameters?: unknown };
+			if (typeof record.name !== "string" || !record.name) continue;
+			tools.push({
+				name: record.name,
+				...(typeof record.description === "string" ? { description: record.description } : {}),
+				...(record.parameters !== undefined ? { parameters: record.parameters } : {}),
+			});
+		}
+		return tools;
 	} catch {
 		return undefined;
 	}

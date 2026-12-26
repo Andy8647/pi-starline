@@ -22,6 +22,10 @@ import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 export type PillAnchor = {
 	/** The pill's segment key; a click on the pill whose bubble is open closes it. */
 	key?: string;
+	/** 0-based row of the pill inside a multi-row footer (0 for a single-row footer). */
+	row?: number;
+	/** Total rows the footer drew (1 for a single-row footer). */
+	footerRows?: number;
 	/** First column painted in the pill's colour. */
 	startColumn?: number;
 	/** First column after the pill's colour, where its arrow or cap begins. */

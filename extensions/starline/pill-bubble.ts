@@ -213,7 +213,13 @@ export function pillBubblePlacement(
 	anchor: PillAnchor | undefined,
 	width: number,
 	fallbackWidth: number,
-): { leftColumn: number; options: OverlayOptions; attached: boolean; tab?: BubbleTab } {
+): {
+	leftColumn: number;
+	options: OverlayOptions;
+	attached: boolean;
+	tab?: BubbleTab;
+	footerRows: number;
+} {
 	const terminalWidth = Math.max(1, Math.floor(anchor?.terminalWidth ?? fallbackWidth));
 	const rightmost = Math.max(0, terminalWidth - width);
 	const start = anchor?.startColumn;
@@ -234,18 +240,24 @@ export function pillBubblePlacement(
 		}
 	}
 
+	const footerRows = Math.max(1, Math.floor(anchor?.footerRows ?? 1));
+	const pillRow =
+		anchor?.row !== undefined ? clamp(Math.floor(anchor.row), 0, footerRows - 1) : footerRows - 1;
+	// Anchor the bubble directly above the clicked pill's row so its bottom
+	// opening stays attached to the pill even when the bar wraps onto multiple rows.
+	const offsetY = -(footerRows - pillRow);
+
 	return {
 		leftColumn,
-		// Bottom-left anchors the row to the bottom; the -1 keeps the footer row
-		// itself visible, so the bubble's bottom edge lands right on top of the pill.
 		options: {
 			width,
 			anchor: "bottom-left",
 			offsetX: leftColumn,
-			offsetY: -1,
+			offsetY,
 		},
 		attached: anchor !== undefined,
 		tab,
+		footerRows,
 	};
 }
 
@@ -500,6 +512,8 @@ export type PillBubbleGeometry = {
 	height: number;
 	/** Rows between the bubble's last row and the terminal's last row (the footer). */
 	bottomOffset: number;
+	/** Total rows the footer occupies at the bottom of the screen (default 1). */
+	footerRows?: number;
 };
 
 let activeBubbleGeometry: PillBubbleGeometry | undefined;
@@ -582,6 +596,7 @@ export function showPillBubble(
 	/** Placement of the overlay on screen now, kept for the geometry a click reads. */
 	let leftColumn = 0;
 	let bottomOffset = 1;
+	let footerRows = 1;
 	let open = true;
 	/**
 	 * Index of the selected target, shared by the mouse and the keyboard. It
@@ -656,6 +671,7 @@ export function showPillBubble(
 		// whatever it draws; a click expects both, so record them as they happen.
 		leftColumn = placement.leftColumn;
 		bottomOffset = Math.max(0, -(placement.options.offsetY ?? 0));
+		footerRows = placement.footerRows;
 		const animate = mounts === 0 && openAnimationMs > 0;
 		mounts += 1;
 		let instance: { dismiss: () => void; requestRender: () => void } | undefined;
@@ -715,8 +731,9 @@ export function showPillBubble(
 					const maxBubbleHeight = (): number => {
 						const terminalRows =
 							(tui as { terminal?: { rows?: number } }).terminal?.rows ?? process.stdout.rows ?? 24;
-						// Keep the footer row (offsetY: -1) and one breathing row at the top.
-						const screenCap = Math.max(4, terminalRows - 2);
+						// Keep the rows below the bubble (`bottomOffset`) and one breathing row at the top.
+						const available = Math.max(1, terminalRows - bottomOffset);
+						const screenCap = Math.min(Math.max(4, terminalRows - bottomOffset - 1), available);
 						if (content.maxHeight === undefined) return screenCap;
 						return Math.min(Math.max(4, Math.floor(content.maxHeight)), screenCap);
 					};
@@ -773,6 +790,7 @@ export function showPillBubble(
 									width: Math.max(0, Math.floor(renderWidth)),
 									height: lines.length,
 									bottomOffset,
+									footerRows,
 								};
 							}
 							return lines;

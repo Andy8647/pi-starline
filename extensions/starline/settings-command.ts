@@ -36,8 +36,10 @@ import { externalPillAction } from "./pill-api";
 import {
 	EXTENSION_STATUS_PREFIX,
 	isKnownPillSegment,
+	isPillOverflowMode,
 	movePillSegment,
 	PILL_SEGMENT_NAMES,
+	type PillOverflowMode,
 	pillSegmentPosition,
 } from "./pill-config";
 import type { SessionLifecycle } from "./session-lifecycle";
@@ -57,6 +59,7 @@ const pathDisplayModeValues: PathDisplayMode[] = ["basename", "full"];
 const pathDepthValues = ["0", "1", "2", "3", "4", "5"] as const;
 const branchLengthPresetValues = ["full", "10", "20", "30", "40", "50"] as const;
 const iconModeValues: IconMode[] = ["auto", "nerd", "ascii"];
+const pillOverflowValues: PillOverflowMode[] = ["collapse", "wrap"];
 type FeatureState = "enabled" | "disabled";
 
 const featureStateValues: FeatureState[] = ["enabled", "disabled"];
@@ -65,7 +68,8 @@ const settingsSections = ["coloring", "features", "layout", "pills", "extensionS
 type ColorSettingId = "starship" | "editorChrome";
 type FeatureSettingId = keyof UiFeaturesConfig;
 type SettingsSection = (typeof settingsSections)[number];
-type LayoutSettingId = "contextStyle" | "pathDisplay" | "pathDepth" | "branchLength" | "iconMode";
+type LayoutSettingId =
+	"contextStyle" | "pathDisplay" | "pathDepth" | "branchLength" | "iconMode" | "pillOverflow";
 
 type SettingsCommandDeps = {
 	sessionLifecycle: SessionLifecycle;
@@ -80,6 +84,7 @@ type SettingsCommandDeps = {
 	setPathDisplay: (patch: Partial<PathDisplayConfig>) => void;
 	setGitBranch: (patch: Partial<GitBranchConfig>) => void;
 	setPillSegments: (segments: readonly string[]) => void;
+	setPillOverflow?: (overflow: PillOverflowMode) => void;
 	getActiveExtensionStatuses: () => ReadonlyMap<string, string>;
 	setExtensionStatusPlacement: (key: string, placement: ExtensionStatusPlacement) => void;
 	setExtensionStatusColorMode: (key: string, colorMode: ExtensionStatusColorMode) => void;
@@ -257,7 +262,8 @@ function isLayoutSettingId(value: string): value is LayoutSettingId {
 		value === "pathDisplay" ||
 		value === "pathDepth" ||
 		value === "branchLength" ||
-		value === "iconMode"
+		value === "iconMode" ||
+		value === "pillOverflow"
 	);
 }
 
@@ -474,6 +480,14 @@ function buildItems(
 				description: "auto/nerd use Nerd Font glyphs; ascii uses plain fallbacks.",
 				currentValue: config.icons.mode,
 				values: iconModeValues,
+			},
+			{
+				id: "pillOverflow",
+				label: "Pill overflow",
+				description:
+					"When pills exceed the terminal width, collapse trailing pills into +N or wrap onto up to 3 lines.",
+				currentValue: config.pill.overflow,
+				values: pillOverflowValues,
 			},
 		];
 	}
@@ -761,6 +775,15 @@ export function registerStarlineSettingsCommand(pi: ExtensionAPI, deps: Settings
 										settingsList.updateValue(id, newValue);
 										deps.requestRender();
 										ctx.ui.notify(`Icon mode: ${newValue}`, "info");
+										tui.requestRender();
+										return;
+									}
+
+									if (id === "pillOverflow" && isPillOverflowMode(newValue)) {
+										deps.setPillOverflow?.(newValue);
+										settingsList.updateValue(id, newValue);
+										deps.requestRender();
+										ctx.ui.notify(`Pill overflow: ${newValue}`, "info");
 										tui.requestRender();
 									}
 									return;

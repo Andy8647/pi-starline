@@ -1177,4 +1177,31 @@ describe("extensionStatuses.commands", () => {
 			rmSync(dir, { recursive: true, force: true });
 		}
 	});
+
+	it("saves pill.overflow patches while keeping existing pill settings", async () => {
+		const { savePillOverflowPatch } = await import("../extensions/starline/config");
+		const dir = mkdtempSync(join(tmpdir(), "starline-config-"));
+		const path = join(dir, "starline.json");
+		try {
+			writeFileSync(
+				path,
+				`${JSON.stringify({ pill: { segments: ["model", "cwd"], caps: "right" } }, null, 2)}\n`,
+			);
+			const updated = savePillOverflowPatch("wrap", path);
+			expect(updated.pill.overflow).toBe("wrap");
+			expect(updated.pill.segments).toEqual(["model", "cwd"]);
+			expect(updated.pill.caps).toBe("right");
+
+			const saved = JSON.parse(readFileSync(path, "utf8")) as {
+				pill: { overflow: string; segments: string[]; caps: string };
+			};
+			expect(saved.pill).toEqual({
+				segments: ["model", "cwd"],
+				caps: "right",
+				overflow: "wrap",
+			});
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	});
 });

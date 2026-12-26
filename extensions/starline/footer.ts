@@ -31,7 +31,7 @@ import { resolveModelIcon, resolveRuntimeSymbol } from "./icons";
 import type { LiveContextOverride } from "./live-context";
 import { mcpPillLabel } from "./mcp-pill";
 import { requestPointerShape } from "./mouse/pointer-shape";
-import { collectPillInputs, type PillSpan, renderPillBar } from "./pill";
+import { collectPillInputs, type PillOverflow, type PillSpan, renderPillRows } from "./pill";
 import { pillActionFor, queuedSegmentText, runPillAction } from "./pill-actions";
 import { clearPillAnchors, setPillAnchors } from "./pill-anchors";
 import { closePillBubble, isPillBubbleOpenFor, type PillAnchor } from "./pill-bubble";
@@ -140,17 +140,19 @@ export function installFooter(
 		 * Replaced on every render, read only by `handleMouse`: no timers, no
 		 * invalidation, nothing to keep in sync with what the footer drew.
 		 */
-		const pillSpansByWidth = new Map<number, PillSpan[]>();
+		const pillSpansByWidth = new Map<number, { rowCount: number; spans: PillSpan[] }>();
 
 		const rememberPillSpans = (
 			width: number,
 			spans: readonly PillSpan[],
 			columnOffset: number,
-			lineWidth: number,
+			lineWidths: readonly number[],
 		) => {
+			const footerRows = Math.max(1, lineWidths.length);
 			const visibleSpans: PillSpan[] = [];
 			const anchors = new Map<string, PillAnchor>();
 			for (const span of spans) {
+				const lineWidth = lineWidths[span.row] ?? 0;
 				// The bar starts `columnOffset` columns in, and the line may have been cut
 				// again after the bar was; clamp to what the terminal actually shows.
 				const startColumn = Math.min(lineWidth, span.startColumn + columnOffset);
@@ -162,10 +164,12 @@ export function installFooter(
 					Math.min(endColumn, span.bodyEndColumn + columnOffset),
 				);
 				visibleSpans.push({ ...span, startColumn, endColumn, bodyStartColumn, bodyEndColumn });
-				// Same columns, plus the colours, for anything that wants to sit next to
-				// this pill later — a bubble today, whatever the next action needs.
+				// Same columns, plus the colours and row, for anything that wants to sit
+				// next to this pill later — a bubble today, whatever the next action needs.
 				anchors.set(span.key, {
 					key: span.key,
+					row: span.row,
+					footerRows,
 					startColumn: bodyStartColumn,
 					endColumn: bodyEndColumn,
 					centerColumn: Math.floor((startColumn + endColumn - 1) / 2),
@@ -174,7 +178,7 @@ export function installFooter(
 					foreground: span.fg,
 				});
 			}
-			pillSpansByWidth.set(width, visibleSpans);
+			pillSpansByWidth.set(width, { rowCount: footerRows, spans: visibleSpans });
 			setPillAnchors(anchors);
 			if (pillSpansByWidth.size > PILL_HIT_MAP_LIMIT) {
 				const oldest = pillSpansByWidth.keys().next();
@@ -191,7 +195,7 @@ export function installFooter(
 		 * action on the press is what takes the button-hold out of the bubble's latency,
 		 * so that synthesized click has to be swallowed rather than toggling it back.
 		 */
-		let pressActed: { key: string; x: number } | null = null;
+		let pressActed: { key: string; x: number; y: number } | null = null;
 
 		const component: FooterComponent = {
 			dispose: () => {
@@ -214,20 +218,20 @@ export function installFooter(
 			 */
 			handleMouse(event: FooterMouseEvent): FooterMouseResult | undefined {
 				if (!Number.isFinite(event.x) || !Number.isFinite(event.y)) return undefined;
-				// The pill bar is the one and only row this component draws.
-				if (event.y !== 0) return undefined;
 				const width = typeof event.width === "number" ? Math.floor(event.width) : undefined;
 				if (width === undefined) return undefined;
-				const spans = pillSpansByWidth.get(width);
-				if (!spans) return undefined;
+				const entry = pillSpansByWidth.get(width);
+				if (!entry || event.y < 0 || event.y >= entry.rowCount) return undefined;
 
-				const hit = spans.find((span) => event.x >= span.startColumn && event.x < span.endColumn);
+				const hit = entry.spans.find(
+					(span) => span.row === event.y && event.x >= span.startColumn && event.x < span.endColumn,
+				);
 				const action = hit === undefined ? undefined : pillActionFor(hit.key);
 				if (!hit || !action) {
 					// Nothing here to click: padding at either end, a gap, or a pill that is
 					// only a read-out. For an open bubble this row is then just "outside" like
 					// the rest of the screen, and the outside-click dismissal cannot decide
-					// that alone — it stays off this row so a press on a pill keeps its
+					// that alone — it stays off footer rows so a press on a pill keeps its
 					// toggle. Press, not click: a press that claims nothing is never followed
 					// by a synthesized click, and this must not turn into a swallow.
 					if (event.type === "press") closePillBubble();
@@ -244,6 +248,8 @@ export function installFooter(
 
 				const anchor = () => ({
 					key: hit.key,
+					row: hit.row,
+					footerRows: entry.rowCount,
 					startColumn: hit.bodyStartColumn,
 					endColumn: hit.bodyEndColumn,
 					centerColumn: Math.floor((hit.startColumn + hit.endColumn - 1) / 2),
@@ -267,18 +273,18 @@ export function installFooter(
 						// The release still synthesizes a click for this press. Claim it, so that
 						// click is swallowed instead of running the action and reopening what
 						// this press just closed.
-						pressActed = { key: hit.key, x: event.x };
+						pressActed = { key: hit.key, x: event.x, y: event.y };
 						return { handled: true };
 					}
 					runPillAction(action, ctx, anchor());
-					pressActed = { key: hit.key, x: event.x };
+					pressActed = { key: hit.key, x: event.x, y: event.y };
 					return { handled: true };
 				}
 
 				// A press that moves was a selection or a stray gesture: undo it rather than
 				// leaving a bubble the user never asked for. Two columns is past any jitter.
 				if (event.type === "drag") {
-					if (pressActed && Math.abs(event.x - pressActed.x) > 2) {
+					if (pressActed && (Math.abs(event.x - pressActed.x) > 2 || event.y !== pressActed.y)) {
 						closePillBubble();
 						pressActed = null;
 					}
@@ -621,7 +627,8 @@ export function installFooter(
 				};
 
 				const spans: PillSpan[] = [];
-				const bar = renderPillBar(
+				let overflowRows: readonly PillOverflow[] = [];
+				const bars = renderPillRows(
 					collectPillInputs(
 						config.pill.segments,
 						[...extensionStatuses.left, ...extensionStatuses.middle, ...extensionStatuses.right],
@@ -642,20 +649,28 @@ export function installFooter(
 						onSpan: (span) => spans.push(span),
 						// The counter pill answers a click with what it is counting, so the
 						// render has to say which pills it left out. See `pill-overflow.ts`.
-						onOverflow: setPillOverflowRows,
+						onOverflow: (dropped) => {
+							overflowRows = dropped;
+						},
 					},
 				);
+				setPillOverflowRows(overflowRows);
 				// Nothing has content: draw nothing rather than a bare pair of caps.
-				if (!bar) {
+				if (bars.length === 0) {
 					pillSpansByWidth.delete(width);
 					clearPillAnchors();
 					return [""];
 				}
 				// Flush left, in the editor's first column: the bar's round cap sits
 				// under the editor's rail rather than a column to its right.
-				const line = truncateToWidth(bar, width, "");
-				rememberPillSpans(width, spans, 0, visibleWidth(line));
-				return [line];
+				const lines = bars.map((bar) => truncateToWidth(bar, width, ""));
+				rememberPillSpans(
+					width,
+					spans,
+					0,
+					lines.map((line) => visibleWidth(line)),
+				);
+				return lines;
 			},
 		};
 

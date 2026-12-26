@@ -347,6 +347,86 @@ describe("footer pill clicks", () => {
 		expect(footer.handleMouse?.({ type: "click", x: 1, y: 0, width })).toBeUndefined();
 		expect(custom).not.toHaveBeenCalled();
 	});
+
+	it("hits pills on wrapped rows and anchors each bubble directly above its own row", () => {
+		const narrowWidth = 20;
+		const { footer, custom } = makeFooter({
+			queued: true,
+			config: mergeConfig({
+				pill: { segments: ["model", "cwd", "queue"], overflow: "wrap" },
+				colorSources: { starship: "theme" },
+			}),
+		});
+		const lines = footer.render(narrowWidth);
+		expect(lines.length).toBe(2);
+
+		// Model is on row 0 (top of a 2-row footer) -> offsetY is -2.
+		const modelX = columnOf(lines[0] ?? "", "kimi");
+		expect(footer.handleMouse?.({ type: "press", x: modelX, y: 0, width: narrowWidth })).toEqual({
+			handled: true,
+		});
+		expect(
+			(custom.mock.calls.at(-1)?.[1] as { overlayOptions?: { offsetY?: number } })?.overlayOptions
+				?.offsetY,
+		).toBe(-2);
+
+		// Queue wrapped to row 1 (bottom of a 2-row footer) -> offsetY is -1.
+		const queueX = columnOf(lines[1] ?? "", "queued");
+		expect(footer.handleMouse?.({ type: "press", x: queueX, y: 1, width: narrowWidth })).toEqual({
+			handled: true,
+		});
+		expect(
+			(custom.mock.calls.at(-1)?.[1] as { overlayOptions?: { offsetY?: number } })?.overlayOptions
+				?.offsetY,
+		).toBe(-1);
+
+		// Pressing empty space past the end of row 1 closes the open bubble.
+		const row1End = visibleWidth(lines[1] ?? "");
+		expect(
+			footer.handleMouse?.({ type: "press", x: row1End + 1, y: 1, width: narrowWidth }),
+		).toBeUndefined();
+		expect(isPillBubbleOpenFor("queue")).toBe(false);
+
+		// Hovering row 1's clickable pill still requests the hand pointer.
+		class Renderer {
+			terminal = { write: vi.fn() };
+			handleMouseEvent(_raw: unknown): void {
+				footer.handleMouse?.({ type: "move", x: queueX, y: 1, width: narrowWidth });
+			}
+		}
+		const dispose = installPointerShape(Renderer.prototype);
+		try {
+			const renderer = new Renderer();
+			renderer.handleMouseEvent({ button: 35, x: queueX, y: 1, release: false });
+			expect(renderer.terminal.write).toHaveBeenCalledWith("\x1b]22;pointer\x1b\\");
+		} finally {
+			dispose?.();
+		}
+	});
+
+	it("cancels a press-opened bubble when dragging vertically onto another wrapped row", () => {
+		const narrowWidth = 20;
+		const { footer, custom } = makeFooter({
+			queued: true,
+			config: mergeConfig({
+				pill: { segments: ["model", "cwd", "queue"], overflow: "wrap" },
+				colorSources: { starship: "theme" },
+			}),
+		});
+		const lines = footer.render(narrowWidth);
+		expect(lines.length).toBe(2);
+		const queueX = columnOf(lines[1] ?? "", "queued");
+		const done = vi.fn();
+
+		footer.handleMouse?.({ type: "press", x: queueX, y: 1, width: narrowWidth });
+		const [factory] = custom.mock.calls.at(-1) ?? [];
+		(factory as BubbleFactory)({}, theme, {}, done);
+		expect(isPillBubbleOpenFor("queue")).toBe(true);
+
+		footer.handleMouse?.({ type: "drag", x: queueX, y: 0, width: narrowWidth });
+		expect(isPillBubbleOpenFor("queue")).toBe(false);
+		expect(done).toHaveBeenCalledTimes(1);
+	});
 });
 
 describe("pill actions", () => {

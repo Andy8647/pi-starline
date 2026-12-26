@@ -58,6 +58,8 @@ const THIN_SEPARATOR = SEPARATOR_GLYPHS["powerline-thin"];
 export type PillSpan = {
 	/** `PillInput.key` of the segment this span belongs to. */
 	key: string;
+	/** 0-based row inside the rendered pill bar (0 for a single-row bar). */
+	row: number;
 	startColumn: number;
 	endColumn: number;
 	/**
@@ -95,6 +97,9 @@ export type PillOverflow = { key: string; text: string };
 
 /** Key of the counter that stands in for the pills that did not fit. */
 export const OVERFLOW_PILL_KEY = "overflow";
+
+/** Maximum rows `pill.overflow: "wrap"` may expand to before falling back to `+N`. */
+export const MAX_PILL_WRAP_ROWS = 3;
 
 export type PillInput = {
 	/** Segment name, for diagnostics. */
@@ -203,6 +208,8 @@ type PreparedPill = {
 	floor: number;
 	/** Tail columns a shrink keeps verbatim. */
 	keepTailColumns: number;
+	/** Whether the text carried its own ANSI styling and cannot be middle-truncated. */
+	keepStyling: boolean;
 };
 
 /**
@@ -313,6 +320,7 @@ function prepare(
 				width,
 				floor,
 				keepTailColumns,
+				keepStyling: true,
 			});
 			continue;
 		}
@@ -329,65 +337,145 @@ function prepare(
 			width,
 			floor,
 			keepTailColumns,
+			keepStyling: false,
 		});
 	}
 
 	return pills;
 }
 
-/**
- * Render the pill bar. Returns "" when nothing has content, so the caller can
- * fall back rather than emit a lone pair of caps.
- *
- * `options.onSpan` receives the hit area of every pill the terminal will
- * actually show, measured in the bar's own visible columns. Recording the spans
- * here rather than recomputing them later keeps them in step with the render:
- * colour, caps, separators and truncation are all already accounted for.
- */
-export function renderPillBar(
-	inputs: PillInput[],
-	theme: ThemeLike,
-	source: ColorSource,
-	config: PillConfig,
+type RowChrome = {
+	separator: string;
+	separatorWidth: number;
+	leftCap: string;
+	rightCap: string;
+	capsWidth: number;
+	bold: boolean;
+	theme: ThemeLike;
+	source: ColorSource;
+};
+
+/** Width of `kept` pills from `pills`, plus an optional counter standing in for the rest. */
+function measureRowWidth(
+	pills: readonly PreparedPill[],
+	kept: number,
+	counter: string | undefined,
+	chrome: RowChrome,
+	size: (pill: PreparedPill) => number = (pill) => pill.width,
+): number {
+	let total = chrome.capsWidth;
+	for (let index = 0; index < kept; index++) {
+		const pill = pills[index];
+		total += (index > 0 ? chrome.separatorWidth : 0) + (pill ? size(pill) : 0) + 2;
+	}
+	if (counter !== undefined) {
+		total += (kept > 0 ? chrome.separatorWidth : 0) + visibleWidth(counter) + 2;
+	}
+	return total;
+}
+
+/** Paint a chosen list of pills as one row, emitting spans clamped to the rendered width. */
+function emitPillRow(
+	line: readonly PreparedPill[],
+	rowIndex: number,
 	width: number,
-	options: PillRenderOptions = {},
+	chrome: RowChrome,
+	onSpan?: (span: PillSpan) => void,
 ): string {
-	const pills = prepare(inputs, theme, source, config);
+	if (line.length === 0) return "";
+
+	let out = "";
+	// Columns the terminal will draw so far. Getting this from `visibleWidth`
+	// rather than string length is what makes CJK segment text hit the right cells.
+	let column = 0;
+	const emit = (piece: string) => {
+		out += piece;
+		column += visibleWidth(piece);
+	};
+
+	const capStart = column;
+	const firstBg = line[0]?.bg;
+	if (chrome.leftCap && firstBg) {
+		const capFg = toForegroundSgr(firstBg);
+		if (capFg) emit(`${DEFAULT_BG}${capFg}${chrome.leftCap}${RESET}`);
+	}
+
+	const rawSpans: PillSpan[] = [];
+	line.forEach((pill, index) => {
+		// The left cap opens the bar in the first pill's colour, so it belongs to it.
+		const startColumn = index === 0 ? capStart : column;
+		const bodyStartColumn = column;
+		emit(`${pill.bg}${pill.fg}${pill.bold ? BOLD : ""} ${pill.text} ${RESET}`);
+		const bodyEndColumn = column;
+
+		const next = line[index + 1];
+		if (next) {
+			// A solid arrow works by being the left colour on the right colour, so
+			// it vanishes when the two pills share a background — several segments
+			// default to the same theme colour, which merged them into one blob.
+			// Fall back to the thin divider in the text colour, which stays visible.
+			if (chrome.separator && pill.bg === next.bg) {
+				emit(`${pill.bg}${pill.fg || contrastTextSgr(pill.bg)}${THIN_SEPARATOR}${RESET}`);
+			} else if (chrome.separator) {
+				const arrowFg = toForegroundSgr(pill.bg);
+				// Without a usable foreground the arrow would be invisible; letting the
+				// backgrounds abut is better than drawing a glyph in the wrong colour.
+				if (arrowFg) emit(`${next.bg}${arrowFg}${chrome.separator}${RESET}`);
+			}
+		} else if (chrome.rightCap) {
+			const capFg = toForegroundSgr(pill.bg);
+			if (capFg) emit(`${DEFAULT_BG}${capFg}${chrome.rightCap}${RESET}`);
+		}
+
+		// The arrow (or cap) is emitted before the span closes, so it belongs to
+		// the pill that points out of itself.
+		rawSpans.push({
+			key: pill.key,
+			row: rowIndex,
+			startColumn,
+			endColumn: column,
+			bodyStartColumn,
+			bodyEndColumn,
+			bg: pill.bg,
+			fg: pill.fg,
+		});
+	});
+
+	// The last line of defence: a pill whose own text is wider than the terminal
+	// still cannot be allowed to wrap the footer.
+	const rendered = width > 0 ? truncateToWidth(out, width, "") : out;
+	if (onSpan) {
+		const renderedWidth = visibleWidth(rendered);
+		for (const span of rawSpans) {
+			const endColumn = Math.min(renderedWidth, span.endColumn);
+			const startColumn = Math.min(renderedWidth, span.startColumn);
+			if (endColumn <= startColumn) continue;
+			const bodyStartColumn = Math.min(endColumn - 1, span.bodyStartColumn);
+			const bodyEndColumn = Math.max(bodyStartColumn + 1, Math.min(endColumn, span.bodyEndColumn));
+			onSpan({ ...span, startColumn, endColumn, bodyStartColumn, bodyEndColumn });
+		}
+	}
+	return rendered;
+}
+
+/**
+ * Lay out `pills` onto one row: compress wide pills first, then drop from the
+ * right into a `+N` counter when every pill has reached its floor.
+ */
+function renderSingleRow(
+	pills: readonly PreparedPill[],
+	rowIndex: number,
+	width: number,
+	chrome: RowChrome,
+	options: PillRenderOptions,
+): string {
 	if (pills.length === 0) return "";
-
-	// Nerd Font glyphs are the whole point of the shape; without them the
-	// background transitions alone delineate the segments.
-	const ascii = options.ascii === true;
-	const separator = ascii ? "" : SEPARATOR_GLYPHS[config.separator];
-	const wantsCaps = !ascii && config.caps !== "none";
-	const leftCap = wantsCaps && config.caps === "round" ? CAP_GLYPHS.left : "";
-	const rightCap = wantsCaps ? CAP_GLYPHS.right : "";
-
 	const limit = width > 0 ? width : Number.POSITIVE_INFINITY;
-	const separatorWidth = visibleWidth(separator);
-	const capsWidth = visibleWidth(leftCap) + visibleWidth(rightCap);
-	/**
-	 * Width of `kept` pills, plus an optional counter standing in for the rest.
-	 *
-	 * `size` decides what a pill costs, which is what lets the same arithmetic
-	 * answer two questions: what fits at full width, and what fits once every pill
-	 * is squeezed to its floor.
-	 */
 	const lineWidth = (
 		kept: number,
 		counter: string | undefined,
-		size: (pill: PreparedPill) => number = (pill) => pill.width,
-	): number => {
-		let total = capsWidth;
-		for (let index = 0; index < kept; index++) {
-			const pill = pills[index];
-			total += (index > 0 ? separatorWidth : 0) + (pill ? size(pill) : 0) + 2;
-		}
-		if (counter !== undefined) {
-			total += (kept > 0 ? separatorWidth : 0) + visibleWidth(counter) + 2;
-		}
-		return total;
-	};
+		size?: (pill: PreparedPill) => number,
+	) => measureRowWidth(pills, kept, counter, chrome, size);
 	/** A pill at its floor, or narrower when it was never that wide. */
 	const floored = (pill: PreparedPill) => Math.min(pill.width, pill.floor);
 	/** A pill squeezed to a uniform cap, never above its natural width. */
@@ -430,7 +518,7 @@ export function renderPillBar(
 			}
 
 			if (kept === 0) {
-				const room = limit - capsWidth - 2;
+				const room = limit - chrome.capsWidth - 2;
 				if (room >= 1) {
 					kept = 1;
 					truncateFirstTo = room;
@@ -445,7 +533,7 @@ export function renderPillBar(
 	const counterPill: PreparedPill | undefined =
 		showCounter && dropped.length > 0
 			? (() => {
-					const bg = neutralBackground(theme, source);
+					const bg = neutralBackground(chrome.theme, chrome.source);
 					const text = counterText(dropped.length);
 					const size = visibleWidth(text);
 					return {
@@ -453,12 +541,13 @@ export function renderPillBar(
 						text,
 						bg,
 						fg: contrastTextSgr(bg),
-						bold: config.bold,
+						bold: chrome.bold,
 						// The counter is never compressed: it is the one pill whose whole
 						// message is its number.
 						width: size,
 						floor: size,
 						keepTailColumns: 0,
+						keepStyling: false,
 					};
 				})()
 			: undefined;
@@ -502,66 +591,8 @@ export function renderPillBar(
 			}
 		}
 	}
-	if (line.length === 0) return "";
 
-	let out = "";
-	// Columns the terminal will draw so far. Getting this from `visibleWidth`
-	// rather than string length is what makes CJK segment text hit the right cells.
-	let column = 0;
-	const emit = (piece: string) => {
-		out += piece;
-		column += visibleWidth(piece);
-	};
-
-	const capStart = column;
-	const firstBg = line[0]?.bg;
-	if (leftCap && firstBg) {
-		const capFg = toForegroundSgr(firstBg);
-		if (capFg) emit(`${DEFAULT_BG}${capFg}${leftCap}${RESET}`);
-	}
-
-	line.forEach((pill, index) => {
-		// The left cap opens the bar in the first pill's colour, so it belongs to it.
-		const startColumn = index === 0 ? capStart : column;
-		const bodyStartColumn = column;
-		emit(`${pill.bg}${pill.fg}${pill.bold ? BOLD : ""} ${pill.text} ${RESET}`);
-		const bodyEndColumn = column;
-
-		const next = line[index + 1];
-		if (next) {
-			// A solid arrow works by being the left colour on the right colour, so
-			// it vanishes when the two pills share a background — several segments
-			// default to the same theme colour, which merged them into one blob.
-			// Fall back to the thin divider in the text colour, which stays visible.
-			if (separator && pill.bg === next.bg) {
-				emit(`${pill.bg}${pill.fg || contrastTextSgr(pill.bg)}${THIN_SEPARATOR}${RESET}`);
-			} else if (separator) {
-				const arrowFg = toForegroundSgr(pill.bg);
-				// Without a usable foreground the arrow would be invisible; letting the
-				// backgrounds abut is better than drawing a glyph in the wrong colour.
-				if (arrowFg) emit(`${next.bg}${arrowFg}${separator}${RESET}`);
-			}
-		} else if (rightCap) {
-			const capFg = toForegroundSgr(pill.bg);
-			if (capFg) emit(`${DEFAULT_BG}${capFg}${rightCap}${RESET}`);
-		}
-
-		// The arrow (or cap) is emitted before the span closes, so it belongs to
-		// the pill that points out of itself.
-		options.onSpan?.({
-			key: pill.key,
-			startColumn,
-			endColumn: column,
-			bodyStartColumn,
-			bodyEndColumn,
-			bg: pill.bg,
-			fg: pill.fg,
-		});
-	});
-
-	// The last line of defence: a pill whose own text is wider than the terminal
-	// still cannot be allowed to wrap the footer.
-	const rendered = width > 0 ? truncateToWidth(out, width, "") : out;
+	const rendered = emitPillRow(line, rowIndex, width, chrome, options.onSpan);
 	if (options.onOverflow && dropped.length > 0) {
 		options.onOverflow(
 			dropped.map((pill) => ({
@@ -570,6 +601,137 @@ export function renderPillBar(
 			})),
 		);
 	}
-
 	return rendered;
+}
+
+/**
+ * Render the pill bar as one or more rows.
+ *
+ * Under `pill.overflow: "collapse"` (the default) this returns at most one line,
+ * compressing wide pills and folding any remainder into a `+N` counter. Under
+ * `"wrap"` it breaks pills across up to `MAX_PILL_WRAP_ROWS` rows before falling
+ * back to the same compression and `+N` counter on the last allowed row.
+ * Returns `[]` when nothing has content.
+ */
+export function renderPillRows(
+	inputs: PillInput[],
+	theme: ThemeLike,
+	source: ColorSource,
+	config: PillConfig,
+	width: number,
+	options: PillRenderOptions = {},
+): string[] {
+	const pills = prepare(inputs, theme, source, config);
+	if (pills.length === 0) return [];
+
+	// Nerd Font glyphs are the whole point of the shape; without them the
+	// background transitions alone delineate the segments.
+	const ascii = options.ascii === true;
+	const separator = ascii ? "" : SEPARATOR_GLYPHS[config.separator];
+	const wantsCaps = !ascii && config.caps !== "none";
+	const leftCap = wantsCaps && config.caps === "round" ? CAP_GLYPHS.left : "";
+	const rightCap = wantsCaps ? CAP_GLYPHS.right : "";
+	const chrome: RowChrome = {
+		separator,
+		separatorWidth: visibleWidth(separator),
+		leftCap,
+		rightCap,
+		capsWidth: visibleWidth(leftCap) + visibleWidth(rightCap),
+		bold: config.bold,
+		theme,
+		source,
+	};
+
+	const limit = width > 0 ? width : Number.POSITIVE_INFINITY;
+	if (config.overflow !== "wrap" || !Number.isFinite(limit)) {
+		const single = renderSingleRow(pills, 0, width, chrome, options);
+		return single ? [single] : [];
+	}
+
+	const rows: string[] = [];
+	let cursor = 0;
+	for (let rowIndex = 0; rowIndex < MAX_PILL_WRAP_ROWS && cursor < pills.length; rowIndex++) {
+		const remaining = pills.slice(cursor);
+		if (rowIndex === MAX_PILL_WRAP_ROWS - 1) {
+			const last = renderSingleRow(remaining, rowIndex, width, chrome, options);
+			if (last) rows.push(last);
+			break;
+		}
+
+		if (measureRowWidth(remaining, remaining.length, undefined, chrome) <= limit) {
+			const rendered = emitPillRow(remaining, rowIndex, width, chrome, options.onSpan);
+			if (rendered) rows.push(rendered);
+			break;
+		}
+
+		let take = 0;
+		for (let candidate = 1; candidate <= remaining.length; candidate++) {
+			if (measureRowWidth(remaining, candidate, undefined, chrome) <= limit) {
+				take = candidate;
+			} else {
+				break;
+			}
+		}
+
+		if (take >= 1) {
+			const rendered = emitPillRow(
+				remaining.slice(0, take),
+				rowIndex,
+				width,
+				chrome,
+				options.onSpan,
+			);
+			if (rendered) rows.push(rendered);
+			cursor += take;
+			continue;
+		}
+
+		// Even the first remaining pill is wider than the terminal.
+		const room = limit - chrome.capsWidth - 2;
+		if (room < 1) {
+			// Terminal cannot fit a 1-cell padded pill with caps: fall back to the
+			// single-row truncation path rather than emitting blank wrap rows.
+			const fallback = renderSingleRow(remaining, rowIndex, width, chrome, options);
+			if (fallback) rows.push(fallback);
+			break;
+		}
+
+		const first = remaining[0];
+		if (!first) break;
+		const fitted =
+			!first.keepStyling && first.width > room
+				? {
+						...first,
+						text: truncateMiddle(first.text, room, room >= first.floor ? first.keepTailColumns : 0),
+					}
+				: first;
+		const rendered = emitPillRow([fitted], rowIndex, width, chrome, options.onSpan);
+		if (rendered) rows.push(rendered);
+		cursor += 1;
+	}
+
+	return rows;
+}
+
+/**
+ * Render the pill bar onto one row. Returns "" when nothing has content, so the
+ * caller can fall back rather than emit a lone pair of caps.
+ *
+ * `options.onSpan` receives the hit area of every pill the terminal will
+ * actually show, measured in the bar's own visible columns. Recording the spans
+ * here rather than recomputing them later keeps them in step with the render:
+ * colour, caps, separators and truncation are all already accounted for.
+ */
+export function renderPillBar(
+	inputs: PillInput[],
+	theme: ThemeLike,
+	source: ColorSource,
+	config: PillConfig,
+	width: number,
+	options: PillRenderOptions = {},
+): string {
+	return (
+		renderPillRows(inputs, theme, source, { ...config, overflow: "collapse" }, width, options)[0] ??
+		""
+	);
 }

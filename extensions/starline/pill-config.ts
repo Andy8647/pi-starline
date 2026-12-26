@@ -16,6 +16,9 @@ export type PillSeparator = "powerline" | "powerline-thin" | "none";
 /** How the two ends of the bar are closed off. */
 export type PillCaps = "round" | "right" | "none";
 
+/** What happens when pills exceed the terminal width: collapse to `+N` or wrap onto multiple rows. */
+export type PillOverflowMode = "collapse" | "wrap";
+
 export type PillConfig = {
 	/**
 	 * Ordered segments, left to right. Names are `footerSegments` keys, plus
@@ -26,6 +29,8 @@ export type PillConfig = {
 	separator: PillSeparator;
 	bold: boolean;
 	caps: PillCaps;
+	/** Collapse overflowing pills into `+N` (default) or wrap onto up to three rows. */
+	overflow: PillOverflowMode;
 	/** Unfold a pill's bubble upward from the pill instead of showing it at once. */
 	bubbleAnimation: boolean;
 };
@@ -81,6 +86,7 @@ export const DEFAULT_PILL_CONFIG: PillConfig = {
 	separator: "powerline",
 	bold: true,
 	caps: "round",
+	overflow: "collapse",
 	bubbleAnimation: true,
 };
 
@@ -102,6 +108,14 @@ function parseCaps(value: unknown): PillCaps {
 	return value === "right" || value === "none" || value === "round"
 		? value
 		: DEFAULT_PILL_CONFIG.caps;
+}
+
+export function isPillOverflowMode(value: unknown): value is PillOverflowMode {
+	return value === "collapse" || value === "wrap";
+}
+
+function parseOverflow(value: unknown): PillOverflowMode {
+	return isPillOverflowMode(value) ? value : DEFAULT_PILL_CONFIG.overflow;
 }
 
 /** A segment name is usable if it maps to a variable or addresses a status. */
@@ -181,6 +195,7 @@ export function normalizePillConfig(value: unknown): PillConfig {
 		separator: parseSeparator(value.separator),
 		bold: typeof value.bold === "boolean" ? value.bold : DEFAULT_PILL_CONFIG.bold,
 		caps: parseCaps(value.caps),
+		overflow: parseOverflow(value.overflow),
 		bubbleAnimation:
 			typeof value.bubbleAnimation === "boolean"
 				? value.bubbleAnimation

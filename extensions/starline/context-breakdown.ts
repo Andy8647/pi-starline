@@ -22,6 +22,7 @@ import { visibleWidth } from "@earendil-works/pi-tui";
 import type { PillBubbleContent } from "../../types/pill-api";
 import { activeContextSnapshot } from "./context-live";
 import { formatCount } from "./format";
+import { type ResolvedAgentTool, readResolvedAgentTools } from "./live-session";
 import type { ThemeLike } from "./style";
 
 /** A tool as the model receives it: the schema is what costs the tokens. */
@@ -44,6 +45,10 @@ export type ContextProbe = {
 	systemPrompt(): string | undefined;
 	allTools(): readonly ContextTool[];
 	activeTools(): readonly string[];
+	/** Active tools whose declarations `prepareLoadout` hooks hide from requests. */
+	hiddenTools?(): readonly string[];
+	/** Live resolved tools carrying `prepareLoadout`-replaced descriptions and schemas. */
+	resolvedTools?(): readonly ResolvedAgentTool[];
 	usage(): { tokens?: number | null; contextWindow?: number } | undefined;
 	modelContextWindow(): number | undefined;
 	reserveTokens(): number | undefined;
@@ -259,6 +264,7 @@ export function setContextApi(next: ContextApi | undefined): void {
  */
 export function probeFor(ctx: {
 	getSystemPrompt?(): string;
+	getSystemPromptOptions?(): { hiddenTools?: readonly string[] } | undefined;
 	getContextUsage?(): { tokens?: number | null; contextWindow?: number } | undefined;
 	model?: { contextWindow?: number };
 	sessionManager?: { getBranch?(): readonly BranchEntry[] };
@@ -267,6 +273,11 @@ export function probeFor(ctx: {
 		systemPrompt: () => ctx.getSystemPrompt?.(),
 		allTools: () => api?.allTools() ?? [],
 		activeTools: () => api?.activeTools() ?? [],
+		hiddenTools: () => {
+			const hidden = ctx.getSystemPromptOptions?.()?.hiddenTools;
+			return Array.isArray(hidden) ? hidden : [];
+		},
+		resolvedTools: () => readResolvedAgentTools() ?? [],
 		usage: () => ctx.getContextUsage?.(),
 		modelContextWindow: () => ctx.model?.contextWindow,
 		reserveTokens: () => api?.reserveTokens(),
@@ -296,9 +307,21 @@ export function collectContextBreakdown(probe: ContextProbe): ContextBreakdown {
 	const contextWindow = usage?.contextWindow ?? safe(probe.modelContextWindow);
 
 	const active = new Set(safe(probe.activeTools) ?? []);
-	const tools = (safe(probe.allTools) ?? []).filter(
-		(tool) => active.has(tool.name) && declaredToModel(tool),
+	const hidden = new Set(safe(() => probe.hiddenTools?.()) ?? []);
+	const resolved = new Map(
+		(safe(() => probe.resolvedTools?.()) ?? []).map((tool) => [tool.name, tool]),
 	);
+	const tools = (safe(probe.allTools) ?? [])
+		.filter((tool) => active.has(tool.name) && !hidden.has(tool.name) && declaredToModel(tool))
+		.map((tool) => {
+			const live = resolved.get(tool.name);
+			if (!live) return tool;
+			return {
+				...tool,
+				...(live.description !== undefined ? { description: live.description } : {}),
+				...(live.parameters !== undefined ? { parameters: live.parameters } : {}),
+			};
+		});
 	const mcpTools = tools.filter(isMcpTool);
 	const plainTools = tools.filter((tool) => !isMcpTool(tool));
 
