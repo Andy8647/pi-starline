@@ -50,6 +50,8 @@ export type IconGlyphs = {
 	subagents: string;
 	/** The connected MCP servers pill. */
 	mcp: string;
+	/** The zellij session pill, shown only inside zellij. */
+	zellij: string;
 	/** The session-tree pill: the branch coordinate, shown only when branches exist. */
 	tree: string;
 	/** Forge logos for the branch segment, used only when gitHostIcon is on. */
@@ -102,6 +104,7 @@ export const ICON_GLYPH_KEYS = [
 	"queue",
 	"subagents",
 	"mcp",
+	"zellij",
 	"tree",
 	"gitHostGithub",
 	"gitHostGitlab",
@@ -158,6 +161,8 @@ export const NERD_DEFAULT_ICONS: IconGlyphs = {
 	subagents: "\uf0c0",
 	// fa-plug: connected MCP servers.
 	mcp: "\uf1e6",
+	// fa-columns: the multiplexer Pi runs in.
+	zellij: "\uf0db",
 	// fa-code-fork: the branch the session is on.
 	tree: "\uf126",
 	gitHostGithub: "",
@@ -204,6 +209,7 @@ export const ASCII_DEFAULT_ICONS: IconGlyphs = {
 	queue: "",
 	subagents: "",
 	mcp: "mcp",
+	zellij: "zj",
 	tree: "Y",
 	// gitHostIcon is a Nerd Font feature; it disables itself in ascii mode.
 	gitHostGithub: "",

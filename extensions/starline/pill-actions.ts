@@ -51,6 +51,7 @@ import { type FleetSnapshot, getActiveSubagentFleet } from "./subagent-fleet";
 import { activeTpsHistory, tpsBubbleContent } from "./tps-history";
 import { jumpToLatestMessage, jumpToPreviousPrompt } from "./transcript-jump";
 import { showTreeBubble } from "./tree-pill";
+import { showZellijBubble } from "./zellij-pill";
 
 /** What an action gets: the session, and where the pill is if a click found it. */
 export type PillActionContext = {
@@ -739,6 +740,9 @@ export const PILL_ACTIONS: Readonly<Partial<Record<string, PillAction>>> = {
 	},
 	tree: ({ ctx, pill }) => {
 		showTreeBubble(ctx, pill);
+	},
+	zellij: ({ ctx, pill }) => {
+		showZellijBubble(ctx, pill);
 	},
 };
 
