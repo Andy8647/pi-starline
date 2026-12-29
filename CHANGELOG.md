@@ -12,6 +12,11 @@ npm.
 
 ## [Unreleased]
 
+## [0.17.1] - 2026-12-29
+
+Move a running session into zellij, and let Starline hide zellij's bottom bar
+while Pi runs.
+
 ### Added
 
 - **Move a running session into zellij.** In a plain terminal, the `zellij` pill
