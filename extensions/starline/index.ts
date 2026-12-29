@@ -106,6 +106,8 @@ import { installTreeSelectorHost, resetTreeCache, setTreeHost } from "./tree-pil
 import { TurnClock } from "./turn-clock";
 import { PolishedEditor, WrappedPolishedEditor } from "./ui";
 import { setWorkingIndicator } from "./working-indicator";
+import { completeZellijMove } from "./zellij-move";
+import { hideZellijStatusBar, restoreZellijBars } from "./zellij-pill";
 
 type EditorFactory = NonNullable<Parameters<ExtensionContext["ui"]["setEditorComponent"]>[0]>;
 
@@ -781,6 +783,7 @@ export default function (pi: ExtensionAPI) {
 		invalidateUsageTotalsCache();
 		lastProjectCwd = undefined;
 		installUi(ctx);
+		if (currentConfig.zellij.hideStatusBar && isTuiContext(ctx)) hideZellijStatusBar(ctx);
 		watchPendingMcpNamespaces();
 		// Built-in MCP starts connecting in its own `session_start` handler, which
 		// may run after Starline's; check again on the next tick so we attach to
@@ -853,7 +856,7 @@ export default function (pi: ExtensionAPI) {
 		},
 	});
 
-	pi.on("session_shutdown", async (_event, ctx) => {
+	pi.on("session_shutdown", async (event, ctx) => {
 		resetBalance();
 		resetMcpState();
 		resetTreeCache();
@@ -864,6 +867,9 @@ export default function (pi: ExtensionAPI) {
 		clearExternalEditorHints();
 		setEditorHintRepaint(undefined);
 		cleanupUi(ctx);
+		if (event.reason !== "quit" || !isTuiContext(ctx)) return;
+		completeZellijMove();
+		if (currentConfig.zellij.hideStatusBar) await restoreZellijBars();
 	});
 
 	const syncInteractiveAndProjectStateWithUsage = (_event: unknown, ctx: ExtensionContext) => {

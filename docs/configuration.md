@@ -25,6 +25,7 @@ Every option Starline has.
 | `features`                 | object  | `{ "editor": true, "statusLine": true, "copyFriendly": false }` | Toggles the custom editor, the custom footer, and copy-friendly mode.                                           |
 | `extensionStatuses`        | object  | see [Pill footer](#pill-footer)                                 | Placement, colour, and icon for third-party extension statuses.                                                 |
 | `mouse`                    | object  | see [Mouse features](#mouse-features)                           | Wheel routing, click-to-expand tool boxes, path-aware word selection, and Starline's own copy behaviour.        |
+| `zellij`                   | object  | see [Zellij](#zellij)                                           | Hide zellij's bottom bar while Pi runs                                                                          |
 
 User config lives at `~/.pi/agent/starline.json`. The file is optional: missing or invalid known values fall back to Starline defaults, unknown keys are ignored at runtime, and `/starline` can patch color-source settings, UI feature toggles, and active third-party status placements.
 
@@ -184,6 +185,9 @@ Default config values — copy this and change any value you want:
 		"icons": {},
 		"commands": {}
 	},
+	"zellij": {
+		"hideStatusBar": false
+	},
 	"mouse": {
 		"enabled": true,
 		"wheelRouting": true,
@@ -314,7 +318,7 @@ Notes:
 - **The `gitPr` pill is clickable.** It shows the number with the forge's marker (`#123` on GitHub, `!123` on GitLab), coloured by state (open, draft, merged, closed) and followed by the checks mark (`✓` passing, `✗` failing, `⋯` running). With no pull on the branch it shows how many pulls the repository has open instead (`12` in the branch pill's purple, `0` included). Clicking it lists the current user's open pulls in three groups (yours, waiting on your review, the rest you are involved in); clicking a row opens it in the browser. The list is read when the bubble opens, not on the refresh timer. See [Pull requests](#pull-requests).
 - **The `subagents` pill is clickable.** With [`pi-subagents`](https://github.com/nicobailon/pi-subagents) installed, it appears while subagents are running and says how many (`2 agents`); it disappears when they finish, and without pi-subagents it never appears. Clicking it, or running `/starline subagents`, opens the bubble with one line per run: agent (and step label), model, time running and tokens so far. `/subagents-fleet` still opens pi-subagents' own inspector for steering and stopping. The numbers come from pi-subagents' public in-process RPC, refreshed when a run starts or ends rather than on a timer. If the pill replaces pi-subagents' FleetView and async widget for you, turn those off in `~/.pi/agent/extensions/subagent/config.json` with `"fleetView": false` and `"asyncWidget": false`. `colors.subagents` (default `bold green`) colours the pill and the bubble
 - **The `mcp` pill is clickable.** It appears when one or more MCP servers are connected in the session and shows the server count (`icons.mcp`, default `\uf1e6`; hidden when none are connected). Clicking it, or running `/starline mcp`, opens a bubble listing every connected MCP server, its tool count, and how many times each tool has been called on the active session branch (counting both direct calls and nested calls made from `codemode`, plus live in-flight calls). Called tools sort to the top of each server. When multiple servers are connected, clicking a server row folds or unfolds its tool list in place. `colors.mcp` (default `bold green`) colours the pill and the bubble.
-- **The `zellij` pill is clickable.** It is off by default; add `zellij` to `pill.segments` to use it. Inside [zellij](https://zellij.dev) it shows the name of the session (`icons.zellij`, default `\uf0db`), and outside zellij it is not drawn. Clicking it, or running `/starline zellij`, opens a bubble of zellij actions: detach, new tab, split right or down, toggle floating panes, toggle fullscreen, and toggle zellij's key hints bar (zellij 0.46 or later). New tabs and panes open in Pi's working directory. If zellij's own bottom bar now repeats what Starline shows, start sessions without it by setting `bars_hidden_on_start "status-bar"` in zellij's `config.kdl` (zellij 0.46 or later). The name is read from the environment, so a session renamed while Pi runs keeps its old name on the pill until Pi restarts. `colors.zellij` (default `bold cyan`) colours the pill and the bubble.
+- **The `zellij` pill is clickable.** It is off by default; add `zellij` to `pill.segments` to use it. Inside [zellij](https://zellij.dev) it shows the name of the session (`icons.zellij`, default `\uf0db`). Outside zellij it is the icon alone, and its bubble offers to move the session into zellij; where zellij is not installed it is not drawn. See [Zellij](#zellij). Clicking it, or running `/starline zellij`, opens a bubble of zellij actions: detach, new tab, split right or down, toggle floating panes, toggle fullscreen, and toggle zellij's key hints bar (zellij 0.46 or later). New tabs and panes open in Pi's working directory. The name is read from the environment, so a session renamed while Pi runs keeps its old name on the pill until Pi restarts. `colors.zellij` (default `bold cyan`) colours the pill and the bubble.
 - **The `thinking` pill is clickable.** A click opens the same bubble with every thinking level the model supports, the current one marked; click another level to switch. Opening it changes nothing. `off` is not offered, so the pill stays on screen. `/starline thinking` steps to the next level from the keyboard and reports the step (`medium → high`).
 - **`previousPrompt` and `latest` scroll the transcript, and they draw nothing but an arrow each** (`⇡` and `⇣`). `previousPrompt` jumps up to the previous prompt's first row, aligned to the top of the viewport; `latest` returns to the end and resumes following new output. Both are clickable, both stay on the bar all the time, and pressing one when it has nowhere to go does nothing: `latest` at the end of the transcript, `previousPrompt` when no prompt starts above the viewport. Pi's own `↓ Jump to latest message` block is not drawn while Starline is installed, so the transcript keeps its last row; Pi's keys still work (`tui.altScreen.previousPrompt`, `tui.altScreen.bottom`).
 - **Colours need no extra configuration.** A segment's existing `colors.*` entry becomes the pill background. Text colour is picked automatically for legibility unless you set `fg:` yourself.
@@ -686,6 +690,31 @@ Expansion refuses if the text behind the placeholder is no longer what was
 collapsed: Pi renumbers paste ids when a marker is deleted, so an id can come to
 point somewhere else. The cost of refusing is a second placeholder; the cost of
 guessing would be silently pasting the wrong thing.
+
+## Zellij
+
+Everything here needs zellij 0.46 or later, and none of it needs a change to zellij's own config.
+
+**Hiding zellij's bottom bar.** With `zellij.hideStatusBar` on, Starline hides zellij's key hints bar when Pi starts and shows it again when Pi quits. It is off by default.
+
+```json
+{
+	"zellij": { "hideStatusBar": true }
+}
+```
+
+- It applies to the zellij session Pi runs in, and to every tab of that session. Other sessions, such as one in another terminal tab, keep their bar.
+- Quitting shows every bar that is hidden in the session. With two Pis in one session, the first to quit brings the bar back for both.
+- If Pi is killed, the bar stays hidden. `zellij action show-bars` brings it back, as does **Toggle key hints bar** in the pill's bubble.
+- If `config.kdl` sets `bars_hidden_on_start "status-bar"`, remove it, or the bar is also hidden before Pi starts.
+
+**Moving into zellij.** In a plain terminal, click the `zellij` pill (or run `/starline zellij`) and choose **Move into zellij**. Pi quits and reopens the same session inside a new zellij session named after the project directory. Quitting that Pi closes its pane; when no other pane is left, you are back in the shell you started from.
+
+- Pi has to be idle, with an empty prompt, and a session that has messages must be saved to a file. Otherwise it stays where it is and says why.
+- Command-line flags Pi was started with are not carried over, except `--agent-dir`.
+- Not available on Windows outside WSL.
+
+**API keys in saved sessions.** On macOS, zellij 0.46.1 can mistake the environment of a running Pi for its command line, and it saves command lines to its cache directory so that a closed session can be restored. API keys in the environment then end up in that file as plain text. This happens with any Pi running in zellij, with or without Starline. `session_serialization false` in `config.kdl` stops the saving, and with it zellij's session restore.
 
 ## Mouse features
 

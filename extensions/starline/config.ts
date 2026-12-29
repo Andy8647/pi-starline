@@ -100,6 +100,11 @@ export type GitConfig = {
 	issues: boolean;
 };
 
+export type ZellijConfig = {
+	/** Hide zellij's bottom bar while Pi runs in that session, and show it again on quit. */
+	hideStatusBar: boolean;
+};
+
 export type MouseConfig = {
 	enabled: boolean;
 	wheelRouting: boolean;
@@ -272,6 +277,7 @@ export type PolishedTuiConfig = {
 	features: UiFeaturesConfig;
 	extensionStatuses: ExtensionStatusesConfig;
 	mouse: MouseConfig;
+	zellij: ZellijConfig;
 };
 
 export const configPath = join(getAgentDir(), "starline.json");
@@ -356,6 +362,7 @@ export const defaultConfig: PolishedTuiConfig = {
 		formats: {},
 		commands: {},
 	},
+	zellij: { hideStatusBar: false },
 	mouse: {
 		enabled: true,
 		wheelRouting: true,
@@ -1003,6 +1010,7 @@ export function mergeConfig(parsed: unknown): PolishedTuiConfig {
 			commands: { ...extensionStatuses.commands },
 		},
 		mouse,
+		zellij: { hideStatusBar: isRecord(config.zellij) && config.zellij.hideStatusBar === true },
 	};
 }
 
