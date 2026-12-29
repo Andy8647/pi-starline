@@ -230,6 +230,8 @@ export type PolishedTuiConfig = {
 		subagents: ColorSpec;
 		/** The connected MCP servers pill. */
 		mcp: ColorSpec;
+		/** The zellij session pill. */
+		zellij: ColorSpec;
 		cwd: ColorSpec;
 		sessionName: ColorSpec;
 		/** The session-tree pill: on screen once the session has a message. */
@@ -308,6 +310,7 @@ export const defaultConfig: PolishedTuiConfig = {
 		queue: "bold yellow",
 		subagents: "bold green",
 		mcp: "bold green",
+		zellij: "bold cyan",
 		cwd: "bold cyan",
 		sessionName: "bold green",
 		tree: "bold magenta",
@@ -558,6 +561,7 @@ function normalizeColors(record: Record<string, unknown>): Partial<PolishedTuiCo
 		queue: colorValue(record, "queue"),
 		subagents: colorValue(record, "subagents"),
 		mcp: colorValue(record, "mcp"),
+		zellij: colorValue(record, "zellij"),
 		cwd: colorValue(record, "cwd") ?? colorValue(record, "cwdText"),
 		sessionName: colorValue(record, "sessionName"),
 		tree: colorValue(record, "tree"),

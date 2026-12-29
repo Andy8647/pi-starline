@@ -127,6 +127,7 @@ const pillSegmentLabels: Record<string, string> = {
 	queue: "Queue",
 	subagents: "Subagents",
 	mcp: "MCP",
+	zellij: "Zellij session",
 	cwd: "Directory",
 	sessionName: "Session name",
 	git: "Git",

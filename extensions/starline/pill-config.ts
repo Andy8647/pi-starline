@@ -60,6 +60,7 @@ export const PILL_SEGMENT_VARIABLES: Record<string, string> = {
 	cost: "cost",
 	balance: "balance",
 	mcp: "mcp",
+	zellij: "zellij",
 	sessionDuration: "session_duration",
 	username: "username",
 	time: "time",

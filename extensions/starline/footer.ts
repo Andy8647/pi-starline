@@ -45,6 +45,7 @@ import { medianTps, tpsTierFor } from "./tps-tier";
 import { treePillLabel } from "./tree-pill";
 import type { TurnTiming } from "./turn-clock";
 import { modelPillLabel } from "./working-indicator";
+import { zellijPillLabel } from "./zellij-pill";
 
 /**
  * The two transcript moves, drawn as their own pills.
@@ -460,6 +461,13 @@ export function installFooter(
 								config.colors.mcp,
 								mcpPillLabel(config.icons.mcp),
 							);
+						case "zellij":
+							return renderStyleForSource(
+								theme,
+								colorSource,
+								config.colors.zellij,
+								zellijPillLabel(config.icons.zellij),
+							);
 						case "cwd":
 							return cwdLabel;
 						case "session_name":
@@ -586,6 +594,8 @@ export function installFooter(
 							return config.colors.subagents;
 						case "mcp":
 							return config.colors.mcp;
+						case "zellij":
+							return config.colors.zellij;
 						case "cwd":
 							return config.colors.cwd;
 						case "sessionName":

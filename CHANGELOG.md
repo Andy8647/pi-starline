@@ -10,6 +10,22 @@ notes, so write it for someone reading the releases page, not for someone readin
 the diff. A tag with no section here fails the release before anything reaches
 npm.
 
+## [Unreleased]
+
+## [0.17.0] - 2026-12-29
+
+The current zellij session and its common actions, in the pill bar.
+
+### Added
+
+- **A `zellij` pill.** Inside zellij, the bar can show the session's name.
+  Clicking the pill (or running `/starline zellij`) opens a bubble of zellij
+  actions: detach, new tab, split right or down, toggle floating panes, toggle
+  fullscreen, and toggle zellij's key hints bar (zellij 0.46 or later). Off by
+  default: add `zellij` to `pill.segments`, or switch it on in the **Pills** tab of `/starline`.
+  Configurable via `icons.zellij` (default `\uf0db`, `zj` in ASCII mode) and
+  `colors.zellij` (default `bold cyan`).
+
 ## [0.16.2] - 2026-12-26
 
 Accurate tool-schema accounting for `prepareLoadout` hooks, and an opt-in
