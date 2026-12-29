@@ -12,6 +12,17 @@ npm.
 
 ## [Unreleased]
 
+### Added
+
+- **Move a running session into zellij.** In a plain terminal, the `zellij` pill
+  now shows its icon, and its bubble offers **Move into zellij**: Pi quits and
+  reopens the same session inside a new zellij session named after the project.
+  Needs zellij 0.46 or later. The pill is still off by default, and stays hidden
+  where zellij is not installed.
+- **Hide zellij's bottom bar while Pi runs (`zellij.hideStatusBar`).** The bar
+  goes away when Pi starts and comes back when it quits, with no change to
+  zellij's config. It covers every tab of that zellij session. Off by default.
+
 ## [0.17.0] - 2026-12-29
 
 The current zellij session and its common actions, in the pill bar.

@@ -7,9 +7,14 @@ vi.mock("node:child_process", async (importOriginal) => ({
 	execFile,
 }));
 
-import { defaultConfig } from "../extensions/starline/config";
+import { defaultConfig, mergeConfig } from "../extensions/starline/config";
 import { closePillBubble } from "../extensions/starline/pill-bubble";
-import { showZellijBubble, zellijPillLabel } from "../extensions/starline/zellij-pill";
+import {
+	hideZellijStatusBar,
+	restoreZellijBars,
+	showZellijBubble,
+	zellijPillLabel,
+} from "../extensions/starline/zellij-pill";
 
 const strip = (text: string) => text.replace(/\x1b\[[0-9;]*m/g, "");
 
@@ -54,13 +59,14 @@ describe("zellij pill", () => {
 	beforeEach(() => {
 		execFile.mockReset();
 		vi.stubEnv("ZELLIJ_SESSION_NAME", "calm-bee");
+		vi.stubEnv("PATH", "/nowhere");
 	});
 	afterEach(() => {
 		closePillBubble();
 		vi.unstubAllEnvs();
 	});
 
-	it("shows the session name inside zellij and nothing outside it", () => {
+	it("shows the session name inside zellij and nothing where zellij is missing", () => {
 		expect(zellijPillLabel("Z")).toBe("Z calm-bee");
 		expect(zellijPillLabel("")).toBe("calm-bee");
 		vi.stubEnv("ZELLIJ_SESSION_NAME", undefined);
@@ -92,11 +98,32 @@ describe("zellij pill", () => {
 		expect(notify).toHaveBeenCalledWith("zellij: New tab failed: no such session", "warning");
 	});
 
-	it("says so instead of opening a bubble outside zellij", () => {
+	it("says so instead of opening a bubble where zellij is missing", () => {
 		vi.stubEnv("ZELLIJ_SESSION_NAME", undefined);
 		const { ctx, custom, notify } = fakeContext();
 		showZellijBubble(ctx);
 		expect(custom).not.toHaveBeenCalled();
 		expect(notify).toHaveBeenCalledWith("Pi is not running inside zellij", "info");
+	});
+
+	it("hides only the bottom bar, and only inside zellij", async () => {
+		const { ctx } = fakeContext();
+		hideZellijStatusBar(ctx);
+		expect(execFile.mock.calls[0]?.[1]).toEqual(["action", "hide-bars", "status-bar"]);
+		execFile.mockImplementation((...args: unknown[]) =>
+			(args.at(-1) as ExecCallback)(null, "", ""),
+		);
+		await restoreZellijBars();
+		expect(execFile.mock.calls[1]?.[1]).toEqual(["action", "show-bars"]);
+		vi.stubEnv("ZELLIJ_SESSION_NAME", undefined);
+		hideZellijStatusBar(ctx);
+		await restoreZellijBars();
+		expect(execFile).toHaveBeenCalledTimes(2);
+	});
+
+	it("leaves zellij's bar alone unless asked", () => {
+		expect(mergeConfig({}).zellij.hideStatusBar).toBe(false);
+		expect(mergeConfig({ zellij: { hideStatusBar: "yes" } }).zellij.hideStatusBar).toBe(false);
+		expect(mergeConfig({ zellij: { hideStatusBar: true } }).zellij.hideStatusBar).toBe(true);
 	});
 });
